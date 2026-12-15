@@ -1,0 +1,126 @@
+import type {
+  ListFaqParams,
+  ListMediaParams,
+  ListProductsParams,
+  ListUsersParams,
+} from "./types";
+
+/**
+ * Hierarchical, type-safe TanStack Query key factory.
+ * Keeps cache invalidation predictable as the app grows.
+ */
+export const queryKeys = {
+  auth: {
+    all: ["auth"] as const,
+    me: () => [...queryKeys.auth.all, "me"] as const,
+  },
+
+  users: {
+    all: ["users"] as const,
+    lists: () => [...queryKeys.users.all, "list"] as const,
+    list: (filters: ListUsersParams = {}) => [...queryKeys.users.lists(), filters] as const,
+    details: () => [...queryKeys.users.all, "detail"] as const,
+    detail: (id: string) => [...queryKeys.users.details(), id] as const,
+  },
+
+  media: {
+    all: ["media"] as const,
+    lists: () => [...queryKeys.media.all, "list"] as const,
+    list: (filters: ListMediaParams = {}) => [...queryKeys.media.lists(), filters] as const,
+    details: () => [...queryKeys.media.all, "detail"] as const,
+    detail: (id: number | string) => [...queryKeys.media.details(), id] as const,
+  },
+
+  languages: {
+    all: ["languages"] as const,
+    list: (activeOnly = false) => [...queryKeys.languages.all, { activeOnly }] as const,
+  },
+
+  currencies: {
+    all: ["currencies"] as const,
+    list: (status?: string) => [...queryKeys.currencies.all, { status }] as const,
+  },
+
+  translations: {
+    all: ["translations"] as const,
+    list: () => [...queryKeys.translations.all, "list"] as const,
+    group: () => [...queryKeys.translations.all, "group"] as const,
+  },
+
+  faqs: {
+    all: ["faqs"] as const,
+    lists: () => [...queryKeys.faqs.all, "list"] as const,
+    list: (filters: ListFaqParams = {}) => [...queryKeys.faqs.lists(), filters] as const,
+    details: () => [...queryKeys.faqs.all, "detail"] as const,
+    detail: (id: number | string) => [...queryKeys.faqs.details(), id] as const,
+  },
+
+  products: {
+    all: ["products"] as const,
+    lists: () => [...queryKeys.products.all, "list"] as const,
+    list: (filters: ListProductsParams = {}, admin = false) =>
+      [...queryKeys.products.lists(), { ...filters, admin }] as const,
+    details: () => [...queryKeys.products.all, "detail"] as const,
+    detail: (slugOrId: number | string) => [...queryKeys.products.details(), String(slugOrId)] as const,
+    likes: (slugOrId: number | string) => [...queryKeys.products.all, "likes", String(slugOrId)] as const,
+    comments: (slugOrId: number | string, page = 1) =>
+      [...queryKeys.products.all, "comments", String(slugOrId), page] as const,
+  },
+
+  categories: {
+    all: ["categories"] as const,
+    list: (admin = false, search = "") => [...queryKeys.categories.all, { admin, search }] as const,
+  },
+
+  looks: {
+    all: ["looks"] as const,
+    list: (admin = false) => [...queryKeys.looks.all, { admin }] as const,
+    detail: (id: number | string) => [...queryKeys.looks.all, "detail", String(id)] as const,
+  },
+
+  cart: {
+    all: ["cart"] as const,
+    detail: () => [...queryKeys.cart.all, "detail"] as const,
+  },
+  coupons: {
+    all: ["coupons"] as const,
+    list: () => [...queryKeys.coupons.all, "list"] as const,
+  },
+  orders: {
+    all: ["orders"] as const,
+    mine: () => [...queryKeys.orders.all, "mine"] as const,
+    detail: (id: string | number) => [...queryKeys.orders.all, "detail", String(id)] as const,
+  },
+  paymentMethods: {
+    all: ["payment-methods"] as const,
+    list: (admin = false) => [...queryKeys.paymentMethods.all, { admin }] as const,
+  },
+
+  settings: {
+    all: ["site-settings"] as const,
+    detail: (admin = false) => [...queryKeys.settings.all, { admin }] as const,
+    page: (slug: string) => [...queryKeys.settings.all, "page", slug] as const,
+  },
+
+  imageStandards: {
+    all: ["image-standards"] as const,
+    list: (filters?: { product_type?: string; category_id?: number; active_only?: boolean }) =>
+      [...queryKeys.imageStandards.all, "list", filters ?? {}] as const,
+    resolve: (productType: string, categoryId?: number | null) =>
+      [...queryKeys.imageStandards.all, "resolve", productType, categoryId ?? null] as const,
+  },
+
+  imageCompliance: {
+    all: ["image-compliance"] as const,
+    inspections: (filters?: { product_id?: number; status?: string }) =>
+      [...queryKeys.imageCompliance.all, "inspections", filters ?? {}] as const,
+    detail: (id: number | string) => [...queryKeys.imageCompliance.all, "detail", String(id)] as const,
+  },
+
+  virtualTryOn: {
+    all: ["virtual-tryon"] as const,
+    generations: (filters?: { product_id?: number; status?: string; limit?: number }) =>
+      [...queryKeys.virtualTryOn.all, "generations", filters ?? {}] as const,
+    detail: (id: number | string) => [...queryKeys.virtualTryOn.all, "detail", String(id)] as const,
+  },
+} as const;
