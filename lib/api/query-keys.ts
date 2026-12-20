@@ -1,4 +1,5 @@
 import type {
+  AdminOrderListParams,
   ListFaqParams,
   ListMediaParams,
   ListProductsParams,
@@ -89,7 +90,17 @@ export const queryKeys = {
   orders: {
     all: ["orders"] as const,
     mine: () => [...queryKeys.orders.all, "mine"] as const,
+    adminLists: () => [...queryKeys.orders.all, "admin-list"] as const,
+    adminList: (filters: AdminOrderListParams = {}) =>
+      [...queryKeys.orders.adminLists(), filters] as const,
     detail: (id: string | number) => [...queryKeys.orders.all, "detail", String(id)] as const,
+  },
+  payments: {
+    all: ["payments"] as const,
+    list: (filters: Record<string, unknown> = {}) =>
+      [...queryKeys.payments.all, "list", filters] as const,
+    verify: (reference: Record<string, string>) =>
+      [...queryKeys.payments.all, "verify", reference] as const,
   },
   paymentMethods: {
     all: ["payment-methods"] as const,

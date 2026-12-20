@@ -16,7 +16,7 @@ export function StorefrontChrome({ children }: { children: ReactNode }) {
   return (
     <>
       <Navbar />
-      <main id="main" className="flex flex-1 flex-col">
+      <main id="main" className="flex flex-1 flex-col bg-bg">
         {children}
       </main>
       <Footer />

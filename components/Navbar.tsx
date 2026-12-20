@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type SVGProps } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { LayoutDashboard, LogIn, LogOut, User as UserIcon } from "lucide-react";
+import { LayoutDashboard, LogIn, LogOut, Package, User as UserIcon } from "lucide-react";
 import { PreferenceSwitchers } from "@/components/i18n/PreferenceSwitchers";
 import { useT } from "@/components/providers/PreferencesProvider";
 import { useLogout, useMe } from "@/hooks/api/use-auth";
@@ -118,8 +118,9 @@ export default function Navbar({ bagCount }: NavbarProps) {
   const bag = useBag();
   const loggedIn = Boolean(getStoredTokens() && !isRefreshTokenExpired());
   const { data: apiCart } = useCart(loggedIn);
-  const apiCount = apiCart?.item_count ?? 0;
-  const count = bagCount ?? (loggedIn ? apiCount : bag.count);
+  // Badge shows distinct products (cart lines), not the summed quantity.
+  const apiCount = apiCart?.items?.length ?? 0;
+  const count = bagCount ?? (loggedIn ? apiCount : bag.entries.length);
 
   const [open, setOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -142,6 +143,7 @@ export default function Navbar({ bagCount }: NavbarProps) {
 
   const dashboardHref = getRoleHomePath(user?.role);
   const profileHref = user?.role === "admin" ? "/admin/profile" : "/user/profile";
+  const ordersHref = user?.role === "admin" ? null : "/user/orders";
 
   const isActive = (href: string) =>
     href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
@@ -198,7 +200,9 @@ export default function Navbar({ bagCount }: NavbarProps) {
 
   const close = () => setOpen(false);
   const bagLabel =
-    count > 0 ? `Open styling bag, ${count} item${count === 1 ? "" : "s"}` : "Open styling bag";
+    count > 0
+      ? `Open cart, ${count} product${count === 1 ? "" : "s"}`
+      : "Open cart";
 
   const handleSignOut = () => {
     setMenuOpen(false);
@@ -310,6 +314,17 @@ export default function Navbar({ bagCount }: NavbarProps) {
                         <LayoutDashboard className="size-4 text-muted" />
                         {t("Dashboard")}
                       </Link>
+                      {ordersHref && (
+                        <Link
+                          href={ordersHref}
+                          role="menuitem"
+                          onClick={() => setMenuOpen(false)}
+                          className="flex items-center gap-2.5 rounded-md px-3 py-2 text-sm text-ink transition-colors hover:bg-nav"
+                        >
+                          <Package className="size-4 text-muted" />
+                          {t("My Orders")}
+                        </Link>
+                      )}
                       <Link
                         href={profileHref}
                         role="menuitem"
@@ -422,6 +437,16 @@ export default function Navbar({ bagCount }: NavbarProps) {
                       <LayoutDashboard className="size-4" />
                       Dashboard
                     </Link>
+                    {ordersHref && (
+                      <Link
+                        href={ordersHref}
+                        onClick={close}
+                        className="inline-flex items-center gap-1.5 font-medium text-ink"
+                      >
+                        <Package className="size-4" />
+                        My Orders
+                      </Link>
+                    )}
                     <Link
                       href={profileHref}
                       onClick={close}

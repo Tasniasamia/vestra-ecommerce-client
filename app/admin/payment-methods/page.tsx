@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { Pencil, Plus, Trash2, X } from "lucide-react";
+import { Eye, EyeOff, Pencil, Plus, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { authLabelClass, getAuthInputClass } from "@/components/auth/AuthShell";
 import { ImageUploader, type DeferredImageValue } from "@/components/media/ImageUploader";
@@ -36,6 +36,7 @@ export default function AdminPaymentMethodsPage() {
   const [saving, setSaving] = useState(false);
   const [enable, setEnable] = useState(true);
   const [credentials, setCredentials] = useState<Record<string, string>>({});
+  const [visibleKeys, setVisibleKeys] = useState<Record<string, boolean>>({});
 
   const credentialKeys = CREDENTIAL_PRESETS[code] ?? ["api_key", "api_secret"];
 
@@ -47,6 +48,7 @@ export default function AdminPaymentMethodsPage() {
     setLogoImage(null);
     setEnable(true);
     setCredentials({});
+    setVisibleKeys({});
   };
 
   const handleEdit = (m: PaymentMethodRecord) => {
@@ -57,6 +59,7 @@ export default function AdminPaymentMethodsPage() {
     setLogoImage(m.logo_url ? { id: m.logo_id ?? 0, url: m.logo_url } : null);
     setEnable(m.enable);
     setCredentials(m.credentials ?? {});
+    setVisibleKeys({});
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -176,7 +179,10 @@ export default function AdminPaymentMethodsPage() {
                 <label className={authLabelClass}>Gateway Code</label>
                 <select
                   value={code}
-                  onChange={(e) => setCode(e.target.value)}
+                  onChange={(e) => {
+                    setCode(e.target.value);
+                    setVisibleKeys({});
+                  }}
                   className={getAuthInputClass()}
                 >
                   <option value="stripe">Stripe</option>
@@ -186,20 +192,46 @@ export default function AdminPaymentMethodsPage() {
                 </select>
               </div>
 
-              {credentialKeys.map((k) => (
-                <div key={k}>
-                  <label className={authLabelClass}>{k.replace(/_/g, " ").toUpperCase()}</label>
-                  <input
-                    type={k.includes("secret") || k.includes("password") ? "password" : "text"}
-                    value={credentials[k] ?? ""}
-                    onChange={(e) =>
-                      setCredentials((prev) => ({ ...prev, [k]: e.target.value }))
-                    }
-                    placeholder={`Enter ${k}`}
-                    className={getAuthInputClass()}
-                  />
-                </div>
-              ))}
+              {credentialKeys.map((k) => {
+                const label = k.replace(/_/g, " ").toUpperCase();
+                const isSecret = k.includes("secret") || k.includes("password");
+                const revealed = Boolean(visibleKeys[k]);
+                return (
+                  <div key={k}>
+                    <label className={authLabelClass}>{label}</label>
+                    <div className="relative">
+                      <input
+                        type={isSecret && !revealed ? "password" : "text"}
+                        value={credentials[k] ?? ""}
+                        onChange={(e) =>
+                          setCredentials((prev) => ({ ...prev, [k]: e.target.value }))
+                        }
+                        placeholder={`Enter ${k}`}
+                        style={isSecret ? { paddingRight: "2.75rem" } : undefined}
+                        className={getAuthInputClass()}
+                      />
+                      {isSecret && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setVisibleKeys((prev) => ({ ...prev, [k]: !prev[k] }))
+                          }
+                          aria-label={revealed ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`}
+                          aria-pressed={revealed}
+                          title={revealed ? "Hide" : "Show"}
+                          className="absolute inset-y-0 right-0 flex w-10 cursor-pointer items-center justify-center rounded-r-md text-muted transition-colors hover:text-ink focus-visible:text-ink focus-visible:outline-none"
+                        >
+                          {revealed ? (
+                            <EyeOff className="size-4" aria-hidden="true" />
+                          ) : (
+                            <Eye className="size-4" aria-hidden="true" />
+                          )}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
 
               <label className="flex h-[42px] cursor-pointer items-center gap-2 rounded-md border border-ink/15 bg-nav/60 px-3 text-xs font-medium text-ink sm:col-span-2">
                 <input

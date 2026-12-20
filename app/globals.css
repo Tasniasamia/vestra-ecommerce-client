@@ -5,6 +5,9 @@
    Soft ice-stone palette. Do not introduce colors outside this set.
 ------------------------------------------------------------------- */
 :root {
+  /* Light-only design: opt out of browser auto-dark / forced-dark colour rewriting. */
+  color-scheme: only light;
+
   --bg: #dee4e8;
   --nav: #f5f7f8;
   --ink: #18222d;

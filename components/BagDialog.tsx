@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { Loader2, Minus, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { ItemVariantMeta } from "@/components/product/ItemVariantMeta";
 import { usePreferences } from "@/components/providers/PreferencesProvider";
 import {
   useCart,
@@ -94,9 +95,11 @@ export default function BagDialog({ open, onClose }: Props) {
                       <div className="flex items-start justify-between gap-2">
                         <div>
                           <p className="m-0 text-sm font-medium leading-snug">{name}</p>
-                          <p className="m-0 mt-0.5 text-[11px] text-muted">
-                            {[item.size, item.color].filter(Boolean).join(" / ") || "Standard"}
-                          </p>
+                          <ItemVariantMeta
+                            size={item.size}
+                            color={item.color}
+                            className="mt-1.5"
+                          />
                         </div>
                         <button
                           type="button"

@@ -1,6 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { AUTH_COOKIES, getRoleHomePath } from "@/lib/api/auth-cookies";
 
+/** Gateway return pages that render and verify a payment result. */
+const PAYMENT_RESULT_PATHS = new Set(["/payment/success", "/payment/failed", "/payment/cancel"]);
+
 function redirectTo(request: NextRequest, path: string) {
   const url = request.nextUrl.clone();
   const [pathname, search] = path.split("?");
@@ -15,12 +18,34 @@ function redirectTo(request: NextRequest, path: string) {
  * - `/user/*`           → customer/user only (admins are redirected to `/admin`)
  * - `/verify-otp`       → redirect-only (requires `vestra_otp_flow` cookie)
  * - `/reset-password`   → redirect-only (requires `vestra_reset_flow` cookie)
- * - `/payment/*`        → authenticated user + redirect-only (requires `vestra_payment_flow` cookie)
+ * - `/payment/*`        → authenticated user only; result pages verify the gateway reference
  * - `/update-password`  → authenticated users only
  * - `/login`, `/register` → guests only (logged-in users redirect to role home)
  */
 export function proxy(request: NextRequest) {
-  const { pathname } = request.nextUrl;
+  const { pathname, search } = request.nextUrl;
+
+  const isPaymentPath = pathname === "/payment" || pathname.startsWith("/payment/");
+  const isPaymentResultPath = PAYMENT_RESULT_PATHS.has(pathname);
+
+  // Cross-site POST returns from gateways (SSLCommerz posts back to the success/fail/cancel URL)
+  // do not carry SameSite=Lax cookies. Rewrite them to a route handler that converts the POST
+  // body into query parameters and redirects (303) to the GET result page.
+  if (isPaymentResultPath && request.method === "POST") {
+    const url = request.nextUrl.clone();
+    const outcome = pathname.split("/").pop() || "success";
+    const incoming = request.nextUrl.searchParams;
+    url.pathname = "/api/payment-return";
+    url.search = "";
+    incoming.forEach((value, key) => {
+      url.searchParams.set(key, value);
+    });
+    // The rewrite query is not reliably visible on `request.url` in the route handler, so the
+    // outcome travels as a request header instead.
+    const requestHeaders = new Headers(request.headers);
+    requestHeaders.set("x-payment-outcome", outcome);
+    return NextResponse.rewrite(url, { request: { headers: requestHeaders } });
+  }
 
   const accessToken = request.cookies.get(AUTH_COOKIES.accessToken)?.value;
   const role = request.cookies.get(AUTH_COOKIES.role)?.value;
@@ -47,7 +72,7 @@ export function proxy(request: NextRequest) {
   // 2. User routes — strictly regular users (customer/user) only; admin cannot enter
   if (pathname === "/user" || pathname.startsWith("/user/")) {
     if (!isAuthenticated) {
-      return redirectTo(request, `/login?next=${encodeURIComponent(pathname)}`);
+      return redirectTo(request, `/login?next=${encodeURIComponent(pathname + search)}`);
     }
     if (!isRegularUser) {
       return redirectTo(request, getRoleHomePath(role));
@@ -79,15 +104,18 @@ export function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
-  // 6. Redirect-only payment routes (requires authenticated non-admin + active checkout flow)
-  if (pathname === "/payment" || pathname.startsWith("/payment/")) {
+  // 6. Payment routes — authenticated non-admin users.
+  // Gateway return pages (`/payment/success|failed|cancel`) stay reachable even when the
+  // temporary payment-flow cookie has expired while the customer was on the gateway; every
+  // result is verified against the backend before anything is shown as paid.
+  if (isPaymentPath) {
     if (!isAuthenticated) {
-      return redirectTo(request, `/login?next=${encodeURIComponent(pathname)}`);
+      return redirectTo(request, `/login?next=${encodeURIComponent(pathname + search)}`);
     }
     if (isAdmin) {
       return redirectTo(request, "/admin");
     }
-    if (!hasPaymentFlow) {
+    if (!isPaymentResultPath && !hasPaymentFlow) {
       return redirectTo(request, getRoleHomePath(role));
     }
     return NextResponse.next();

@@ -9,8 +9,6 @@ import type {
   AddCartItemPayload,
   ApiResponse,
   CartRecord,
-  CheckoutPayload,
-  OrderRecord,
 } from "@/lib/api/types";
 
 function hasSession() {
@@ -82,73 +80,5 @@ export function useClearCart() {
       return data;
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.cart.all }),
-  });
-}
-
-// export function useCheckout() {
-//   const qc = useQueryClient();
-//   return useMutation({
-//     mutationFn: async (payload: CheckoutPayload) => {
-//       const { data } = await apiClient.post<
-//         ApiResponse<{
-//           order: OrderRecord;
-//           payment: {
-//             mode: string;
-//             redirect_url: string | null;
-//             status: string;
-//             credentials_configured?: boolean;
-//           };
-//         }>
-//       >(API_ENDPOINTS.orders.checkout, payload);
-//       return data;
-//     },
-//     onSuccess: () => {
-//       qc.invalidateQueries({ queryKey: queryKeys.cart.all });
-//       qc.invalidateQueries({ queryKey: queryKeys.orders.all });
-//     },
-//   });
-// }
-export function useCheckout() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (payload: CheckoutPayload) => {
-      const { data } = await apiClient.post(
-        API_ENDPOINTS.orders.checkout,
-        payload, // সরাসরি payload — মোড়ানো যাবে না
-      );
-      return data;
-    },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: queryKeys.cart.all });
-    },
-  });
-}
-export function useConfirmPayment() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (payload: { order_number: string; transaction_id?: string }) => {
-      const { data } = await apiClient.post<ApiResponse<{ order: OrderRecord }>>(
-        API_ENDPOINTS.orders.confirmPayment,
-        payload,
-      );
-      return data;
-    },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: queryKeys.cart.all });
-      qc.invalidateQueries({ queryKey: queryKeys.orders.all });
-    },
-  });
-}
-
-export function useMyOrders() {
-  return useQuery({
-    queryKey: queryKeys.orders.mine(),
-    queryFn: async () => {
-      const { data } = await apiClient.get<ApiResponse<{ orders: OrderRecord[] }>>(
-        API_ENDPOINTS.orders.mine,
-      );
-      return data.data.orders;
-    },
-    enabled: hasSession(),
   });
 }

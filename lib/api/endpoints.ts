@@ -71,10 +71,24 @@ export const API_ENDPOINTS = {
   /** Single orders block — checkout + list/detail */
   orders: {
     list: "/orders",
+    adminList: "/orders/admin",
+    adminUpdateStatus: (id: number | string) => `/orders/admin/${id}/status`,
     checkout: "/orders/checkout",
     confirmPayment: "/orders/confirm-payment",
     mine: "/orders/mine",
-    detail: (idOrNumber: number | string) => `/orders/${idOrNumber}`,
+    detail: (idOrNumber: number | string) => `/orders/${encodeURIComponent(String(idOrNumber))}`,
+  },
+
+  /** Payments — gateway sessions, verification and history */
+  payments: {
+    checkout: "/payments/checkout",
+    list: "/payments",
+    listUser: "/payments/user",
+    verifySession: "/payments/verify-session",
+    verifySslCommerz: "/payments/verify-sslcommerz",
+    byTransaction: (transactionId: string) =>
+      `/payments/transaction/${encodeURIComponent(transactionId)}`,
+    detail: (id: number | string) => `/payments/${id}`,
   },
 
   coupons: {

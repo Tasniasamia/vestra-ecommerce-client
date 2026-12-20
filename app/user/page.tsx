@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { Suspense, useMemo, useSyncExternalStore } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   Activity,
   ArrowRight,
@@ -16,19 +17,91 @@ import {
   Truck,
 } from "lucide-react";
 import { DashboardShell } from "@/components/dashboard/DashboardShell";
+import { OrderStatusBadge } from "@/components/orders/OrderStatusBadge";
+import OrdersPanel from "@/components/orders/OrdersPanel";
+import { usePreferences } from "@/components/providers/PreferencesProvider";
 import { useMe } from "@/hooks/api/use-auth";
+import { useMyOrders } from "@/hooks/api/use-orders";
 import { useBag } from "@/lib/bag";
+import { formatDate, paymentMethodLabel } from "@/lib/payments";
+import { cn } from "@/lib/utils";
 
 type UserTab = "overview" | "orders" | "wishlist" | "activity";
-type OrderFilter = "all" | "processing" | "shipped" | "delivered";
 
-export default function UserDashboardPage() {
+const USER_TABS: { id: UserTab; label: string; icon: typeof LayoutGrid }[] = [
+  { id: "overview", label: "Overview", icon: LayoutGrid },
+  { id: "orders", label: "Orders", icon: Package },
+  { id: "wishlist", label: "Styling Bag", icon: Heart },
+  { id: "activity", label: "Activity", icon: Activity },
+];
+
+const subscribeToClient = () => () => {};
+const getClientSnapshot = () => true;
+const getServerSnapshot = () => false;
+
+function isUserTab(value: string | null): value is UserTab {
+  return value === "overview" || value === "orders" || value === "wishlist" || value === "activity";
+}
+
+function UserDashboardFallback() {
+  return (
+    <DashboardShell
+      variant="user"
+      title="My Account"
+      subtitle="Track your orders, manage shipping details, and keep your VESTRA account up to date."
+    >
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="h-28 animate-pulse rounded-lg bg-nav" />
+        <div className="h-28 animate-pulse rounded-lg bg-nav" />
+        <div className="h-28 animate-pulse rounded-lg bg-nav" />
+        <div className="h-28 animate-pulse rounded-lg bg-nav" />
+      </div>
+    </DashboardShell>
+  );
+}
+
+function UserDashboardContent() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const tabParam = searchParams.get("tab");
+  const activeTab: UserTab = isUserTab(tabParam) ? tabParam : "overview";
+
+  const { formatPrice } = usePreferences();
+  const isClient = useSyncExternalStore(subscribeToClient, getClientSnapshot, getServerSnapshot);
   const { data, isLoading } = useMe();
+  const { data: orders = [], isLoading: ordersLoading } = useMyOrders();
   const bag = useBag();
   const user = data?.user;
 
-  const [activeTab, setActiveTab] = useState<UserTab>("overview");
-  const [orderFilter, setOrderFilter] = useState<OrderFilter>("all");
+  const setActiveTab = (tab: UserTab) => {
+    const params = new URLSearchParams(searchParams.toString());
+    if (tab === "overview") params.delete("tab");
+    else params.set("tab", tab);
+    if (tab !== "orders") params.delete("order");
+    const qs = params.toString();
+    router.replace(qs ? `/user?${qs}` : "/user", { scroll: false });
+  };
+
+  const openOrder = (orderNumber: string) => {
+    const params = new URLSearchParams(searchParams.toString());
+    params.set("tab", "orders");
+    params.set("order", orderNumber);
+    router.replace(`/user?${params.toString()}`, { scroll: false });
+  };
+
+  const sortedOrders = useMemo(
+    () =>
+      [...orders].sort(
+        (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
+      ),
+    [orders],
+  );
+  const recentOrders = sortedOrders.slice(0, 3);
+  const totalOrders = orders.length;
+  const inTransit = orders.filter((order) => order.status === "shipped").length;
+  const awaitingPayment = orders.filter((order) =>
+    ["awaiting_payment", "pending", "failed"].includes(order.status),
+  ).length;
 
   const profileFields = [
     Boolean(user?.full_name),
@@ -69,13 +142,6 @@ export default function UserDashboardPage() {
     .filter(Boolean)
     .join(", ");
 
-  const tabs: { id: UserTab; label: string; icon: typeof LayoutGrid }[] = [
-    { id: "overview", label: "Overview", icon: LayoutGrid },
-    { id: "orders", label: "Orders", icon: Package },
-    { id: "wishlist", label: "Styling Bag", icon: Heart },
-    { id: "activity", label: "Activity", icon: Activity },
-  ];
-
   return (
     <DashboardShell
       variant="user"
@@ -84,7 +150,7 @@ export default function UserDashboardPage() {
     >
       {/* Top Pill Tabs */}
       <div className="mb-7 flex flex-wrap items-center gap-2">
-        {tabs.map((tab) => {
+        {USER_TABS.map((tab) => {
           const Icon = tab.icon;
           const active = activeTab === tab.id;
           return (
@@ -92,18 +158,30 @@ export default function UserDashboardPage() {
               key={tab.id}
               type="button"
               onClick={() => setActiveTab(tab.id)}
-              className={`inline-flex cursor-pointer items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-colors ${
-                active ? "bg-ink text-white shadow-xs" : "bg-nav text-muted hover:text-ink"
-              }`}
+              aria-pressed={active}
+              className={cn(
+                "inline-flex cursor-pointer items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-colors",
+                active ? "bg-ink text-white shadow-xs" : "bg-nav text-muted hover:text-ink",
+              )}
             >
               <Icon className="size-4" />
               {tab.label}
+              {tab.id === "orders" && isClient && !ordersLoading && totalOrders > 0 && (
+                <span
+                  className={cn(
+                    "rounded-full px-1.5 py-0.5 text-[10px] leading-none tabular-nums",
+                    active ? "bg-white/15 text-white" : "bg-ink/[0.06] text-ink",
+                  )}
+                >
+                  {totalOrders}
+                </span>
+              )}
             </button>
           );
         })}
       </div>
 
-      {isLoading ? (
+      {!isClient || isLoading ? (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <div className="h-28 animate-pulse rounded-lg bg-nav" />
           <div className="h-28 animate-pulse rounded-lg bg-nav" />
@@ -124,8 +202,14 @@ export default function UserDashboardPage() {
                     </span>
                     <Package className="size-4 text-muted" />
                   </div>
-                  <p className="mt-3 text-2xl font-medium text-ink tabular-nums">0</p>
-                  <p className="mt-1 text-xs text-muted">Lifetime purchases</p>
+                  <p className="mt-3 text-2xl font-medium text-ink tabular-nums">
+                    {ordersLoading ? "—" : totalOrders}
+                  </p>
+                  <p className="mt-1 text-xs text-muted">
+                    {awaitingPayment > 0
+                      ? `${awaitingPayment} awaiting payment`
+                      : "Lifetime purchases"}
+                  </p>
                 </div>
 
                 <div className="rounded-lg border border-ink/10 bg-nav/60 p-5">
@@ -135,7 +219,9 @@ export default function UserDashboardPage() {
                     </span>
                     <Truck className="size-4 text-muted" />
                   </div>
-                  <p className="mt-3 text-2xl font-medium text-ink tabular-nums">0</p>
+                  <p className="mt-3 text-2xl font-medium text-ink tabular-nums">
+                    {ordersLoading ? "—" : inTransit}
+                  </p>
                   <p className="mt-1 text-xs text-muted">Active deliveries</p>
                 </div>
 
@@ -220,60 +306,97 @@ export default function UserDashboardPage() {
               <div className="rounded-lg border border-ink/10 bg-nav/40 p-6">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <h2 className="text-sm font-medium text-ink">Recent Orders</h2>
-                    <p className="mt-0.5 text-xs text-muted">
-                      Your latest VESTRA purchases will appear here.
+                    <h2 className="m-0 text-sm font-medium text-ink">Recent Orders</h2>
+                    <p className="m-0 mt-0.5 text-xs text-muted">
+                      {recentOrders.length > 0
+                        ? "Your latest VESTRA purchases and their current status."
+                        : "Your latest VESTRA purchases will appear here."}
                     </p>
                   </div>
-                  <Link
-                    href="/product"
-                    className="btn-primary inline-flex items-center gap-2 rounded-md bg-ink px-4 py-2 text-xs font-medium text-white"
-                  >
-                    Explore Collections <ArrowRight className="size-3.5" />
-                  </Link>
+                  {totalOrders > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab("orders")}
+                      className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-ink/15 bg-white px-4 py-2 text-xs font-medium text-ink transition-colors hover:bg-nav"
+                    >
+                      View all orders <ArrowRight className="size-3.5" />
+                    </button>
+                  ) : (
+                    <Link
+                      href="/product"
+                      className="btn-primary inline-flex items-center gap-2 rounded-md bg-ink px-4 py-2 text-xs font-medium text-white"
+                    >
+                      Explore Collections <ArrowRight className="size-3.5" />
+                    </Link>
+                  )}
                 </div>
+
+                {ordersLoading ? (
+                  <div className="mt-4 space-y-2">
+                    {[0, 1].map((row) => (
+                      <div
+                        key={row}
+                        className="flex items-center justify-between rounded-lg border border-ink/10 bg-white px-4 py-3.5"
+                      >
+                        <div className="space-y-2">
+                          <div className="h-3.5 w-32 animate-pulse rounded bg-nav" />
+                          <div className="h-3 w-44 animate-pulse rounded bg-nav" />
+                        </div>
+                        <div className="h-4 w-16 animate-pulse rounded bg-nav" />
+                      </div>
+                    ))}
+                  </div>
+                ) : recentOrders.length > 0 ? (
+                  <ul className="mt-4 space-y-2">
+                    {recentOrders.map((order) => (
+                      <li key={order.id}>
+                        <button
+                          type="button"
+                          onClick={() => openOrder(order.order_number)}
+                          className="flex w-full cursor-pointer flex-wrap items-center justify-between gap-3 rounded-lg border border-ink/10 bg-white px-4 py-3 text-left transition-colors duration-200 ease-vestra hover:border-ink/25"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-sm font-medium text-ink">
+                                {order.order_number}
+                              </span>
+                              <OrderStatusBadge status={order.status} />
+                            </div>
+                            <p className="m-0 mt-1 text-xs text-muted">
+                              {formatDate(order.created_at)} ·{" "}
+                              {paymentMethodLabel(order.payment_method_code)}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-3">
+                            <span className="text-sm font-medium text-ink tabular-nums">
+                              {formatPrice(order.total, order.currency)}
+                            </span>
+                            <ArrowRight className="size-3.5 text-muted" />
+                          </div>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <div className="mt-4 rounded-lg border border-dashed border-ink/15 bg-white/60 px-5 py-6 text-center">
+                    <p className="m-0 text-xs leading-relaxed text-muted">
+                      You haven&apos;t placed any orders yet. Explore the collection to find
+                      your first piece.
+                    </p>
+                    <Link
+                      href="/product"
+                      className="mt-3 inline-flex items-center gap-1.5 text-xs font-medium text-ink underline underline-offset-4"
+                    >
+                      Browse Collections <ArrowRight className="size-3.5" />
+                    </Link>
+                  </div>
+                )}
               </div>
             </div>
           )}
 
           {/* ORDERS TAB */}
-          {activeTab === "orders" && (
-            <div className="space-y-5">
-              <div className="flex flex-wrap items-center gap-2">
-                {(["all", "processing", "shipped", "delivered"] as OrderFilter[]).map((status) => (
-                  <button
-                    key={status}
-                    type="button"
-                    onClick={() => setOrderFilter(status)}
-                    className={`cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-medium capitalize transition-colors ${
-                      orderFilter === status
-                        ? "bg-ink text-white"
-                        : "bg-nav text-muted hover:text-ink"
-                    }`}
-                  >
-                    {status}
-                  </button>
-                ))}
-              </div>
-
-              <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-ink/15 bg-nav/40 px-6 py-14 text-center">
-                <div className="flex size-12 items-center justify-center rounded-full bg-white text-ink shadow-xs">
-                  <Package className="size-5" />
-                </div>
-                <h3 className="mt-4 text-base font-medium text-ink">No orders yet</h3>
-                <p className="mt-1 max-w-sm text-xs leading-relaxed text-muted">
-                  When you place an order from VESTRA Collections, you can track its status and
-                  delivery updates right here.
-                </p>
-                <Link
-                  href="/product"
-                  className="btn-primary mt-5 inline-flex items-center gap-2 rounded-md bg-ink px-5 py-2.5 text-xs font-medium text-white"
-                >
-                  Browse Collections <ArrowRight className="size-3.5" />
-                </Link>
-              </div>
-            </div>
-          )}
+          {activeTab === "orders" && <OrdersPanel />}
 
           {/* STYLING BAG / WISHLIST TAB */}
           {activeTab === "wishlist" && (
@@ -336,7 +459,7 @@ export default function UserDashboardPage() {
 
               <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-ink/10 bg-white p-5">
                 <div>
-                  <p className="text-sm font-medium text-ink">Password & Security</p>
+                  <p className="text-sm font-medium text-ink">Password &amp; Security</p>
                   <p className="mt-0.5 text-xs text-muted">
                     Update your password regularly to keep your account protected.
                   </p>
@@ -353,5 +476,13 @@ export default function UserDashboardPage() {
         </>
       )}
     </DashboardShell>
+  );
+}
+
+export default function UserDashboardPage() {
+  return (
+    <Suspense fallback={<UserDashboardFallback />}>
+      <UserDashboardContent />
+    </Suspense>
   );
 }

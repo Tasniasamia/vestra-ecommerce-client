@@ -887,20 +887,34 @@ export interface OrderRecord {
   items?: OrderItemRecord[];
 }
 
-export interface CheckoutPayload {
-  payment_method_id: number;
-  customer_name?: string;
-  customer_email?: string;
-  customer_phone?: string;
-  shipping_address?: string;
-  shipping_city?: string;
-  shipping_state?: string;
-  shipping_zip?: string;
-  shipping_country?: string;
-  notes?: string;
-  shipping_fee?: number;
-  currency?: string;
+export interface AdminOrderRecord extends OrderRecord {
+  user_full_name?: string | null;
+  user_email?: string | null;
+  user_phone?: string | null;
+  user_role?: string | null;
+  item_count?: number;
 }
+
+export interface AdminOrderListParams {
+  page?: number;
+  limit?: number;
+  search?: string;
+  status?: OrderStatus | "";
+  payment_status?: OrderPaymentStatus | "";
+  payment_method?: string;
+  from_date?: string;
+  to_date?: string;
+  sort_by?: string;
+  sort_dir?: "asc" | "desc";
+}
+
+export interface PaginatedOrdersData {
+  orders: AdminOrderRecord[];
+  pagination: PaginationMeta;
+}
+
+export type AdminOrderActionStatus = "shipped" | "completed" | "cancelled";
+
 export interface CheckoutPayload {
   payment_method_id: number;
   customer_name?: string;
@@ -916,6 +930,79 @@ export interface CheckoutPayload {
   currency?: string;
   /** Applied coupon code (optional) */
   coupon_code?: string;
+}
+
+/* ---------------- Payments ---------------- */
+export type PaymentStatus = "pending" | "success" | "failed" | "cancelled";
+
+/** Payment session returned by POST /orders/checkout and POST /payments/checkout. */
+export interface PaymentCheckoutInfo {
+  payment_id?: number;
+  order_id?: number;
+  order_number?: string;
+  amount?: number;
+  currency?: string;
+  reason?: string;
+  payment_method?: string;
+  transaction_id?: string;
+  checkout_url?: string | null;
+  session_id?: string;
+  status?: string;
+  created_at?: string;
+  /** Gateway code (stripe / sslcommerz / cod). */
+  mode?: string;
+  /** Gateway-hosted checkout URL to redirect the customer to. */
+  redirect_url: string | null;
+}
+
+export interface CheckoutResponseData {
+  order: OrderRecord;
+  payment: PaymentCheckoutInfo;
+}
+
+export interface CreatePaymentCheckoutPayload {
+  order_id?: number;
+  order_number?: string;
+  payment_method?: string;
+}
+
+export interface PaymentOrderInfo {
+  id: number;
+  order_number: string;
+  status: string;
+  payment_status: string;
+  total: number;
+  currency: string;
+  customer_name: string;
+  customer_email: string;
+  customer_phone: string;
+}
+
+export interface PaymentUserInfo {
+  id: string;
+  full_name: string;
+  email: string;
+  role: string;
+  phone: string | null;
+}
+
+export interface PaymentRecord {
+  id: number;
+  order_id: number;
+  user_id: string;
+  amount: number;
+  currency: string;
+  reason: string;
+  payment_method: string;
+  status: PaymentStatus;
+  transaction_id: string;
+  gateway_session_id: string;
+  checkout_url: string;
+  paid_at: string | null;
+  created_at: string;
+  updated_at: string;
+  order: PaymentOrderInfo | null;
+  user_info?: PaymentUserInfo | null;
 }
 
 /* ---------------- Coupons ---------------- */

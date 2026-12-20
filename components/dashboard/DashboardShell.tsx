@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import type { ReactNode } from "react";
+import { useSyncExternalStore, type ReactNode } from "react";
 import {
   HelpCircle,
   LayoutDashboard,
   LogOut,
+  Package,
   ShoppingBag,
   Store,
   User as UserIcon,
@@ -23,6 +24,7 @@ interface NavItemConfig {
 
 const USER_NAV: NavItemConfig[] = [
   { label: "Dashboard", href: "/user", icon: LayoutDashboard, exact: true },
+  { label: "My Orders", href: "/user/orders", icon: Package },
   { label: "Profile", href: "/user/profile", icon: UserIcon },
   { label: "Collections", href: "/product", icon: ShoppingBag },
   { label: "Help Info", href: "/faq", icon: HelpCircle },
@@ -33,6 +35,10 @@ const ADMIN_NAV: NavItemConfig[] = [
   { label: "Profile", href: "/admin/profile", icon: UserIcon },
   { label: "Storefront", href: "/product", icon: Store },
 ];
+
+const subscribeToClient = () => () => {};
+const getClientSnapshot = () => true;
+const getServerSnapshot = () => false;
 
 function getInitials(name?: string) {
   if (!name) return "V";
@@ -59,6 +65,10 @@ export function DashboardShell({
   const router = useRouter();
   const { data, isLoading } = useMe();
   const logoutMutation = useLogout();
+  // Auth lives in localStorage, so `useMe` is disabled during SSR; keep the identity header
+  // identical between the server HTML and the first client render to avoid hydration mismatches.
+  const isClient = useSyncExternalStore(subscribeToClient, getClientSnapshot, getServerSnapshot);
+  const showSkeleton = !isClient || isLoading;
 
   const user = data?.user;
   const navItems = variant === "admin" ? ADMIN_NAV : USER_NAV;
@@ -95,7 +105,7 @@ export function DashboardShell({
             )}
 
             <div className="min-w-0 flex-1">
-              {isLoading ? (
+              {showSkeleton ? (
                 <div className="space-y-1.5">
                   <div className="h-3.5 w-24 animate-pulse rounded bg-ink/10" />
                   <div className="h-3 w-32 animate-pulse rounded bg-ink/10" />

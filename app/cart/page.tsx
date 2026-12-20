@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Loader2, Minus, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import PageBanner from "@/components/ui/PageBanner";
+import { ItemVariantMeta } from "@/components/product/ItemVariantMeta";
 import { usePreferences } from "@/components/providers/PreferencesProvider";
 import {
   useCart,
@@ -51,7 +52,10 @@ export default function CartPage() {
         ) : items.length === 0 ? (
           <div className="rounded-2xl border border-border bg-white p-8 text-center">
             <p className="text-sm text-muted">Your cart is empty.</p>
-            <Link href="/shop" className="mt-5 inline-flex text-sm font-medium underline">
+            <Link
+              href="/product"
+              className="mt-5 inline-flex rounded-xl bg-ink px-5 py-2.5 text-sm font-medium text-white"
+            >
               Continue shopping
             </Link>
           </div>
@@ -76,10 +80,12 @@ export default function CartPage() {
                       <div className="flex items-start justify-between gap-3">
                         <div>
                           <p className="m-0 text-sm font-medium text-ink">{name}</p>
-                          <p className="m-0 mt-0.5 text-[11px] text-muted">
-                            {[item.size, item.color].filter(Boolean).join(" / ") || "Standard"}
-                          </p>
-                          <p className="m-0 mt-1 text-sm text-ink">
+                          <ItemVariantMeta
+                            size={item.size}
+                            color={item.color}
+                            className="mt-1.5"
+                          />
+                          <p className="m-0 mt-1.5 text-sm text-ink">
                             {formatPrice(item.unit_price)}
                           </p>
                         </div>
@@ -160,7 +166,7 @@ export default function CartPage() {
                 Proceed to checkout
               </Link>
               <Link
-                href="/shop"
+                href="/product"
                 className="mt-2 flex w-full items-center justify-center rounded-xl border border-border px-4 py-2.5 text-sm font-medium text-ink hover:bg-nav"
               >
                 Continue shopping

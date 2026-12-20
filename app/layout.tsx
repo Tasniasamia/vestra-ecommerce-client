@@ -30,6 +30,9 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: "#DEE4E8",
+  // VESTRA is a light-only design. `only light` tells the browser (and dark-mode
+  // extensions that respect the standard) not to auto-darken/repaint the page.
+  colorScheme: "only light",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

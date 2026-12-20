@@ -60,6 +60,7 @@ interface BagContextValue {
   count: number;
   add: (items: BagEntry[]) => Promise<void>;
   remove: (id: number) => void;
+  clear: () => void;
   openBag: () => void;
   closeBag: () => void;
   isOpen: boolean;
@@ -126,23 +127,26 @@ export function BagProvider({ children }: { children: ReactNode }) {
     [commit],
   );
 
+  const clear = useCallback(() => commit([]), [commit]);
+
   const value = useMemo<BagContextValue>(
     () => ({
       entries,
       count: entries.reduce((s, e) => s + e.quantity, 0),
       add,
       remove,
+      clear,
       openBag: () => setOpen(true),
       closeBag: () => setOpen(false),
       isOpen,
     }),
-    [entries, add, remove, isOpen],
+    [entries, add, remove, clear, isOpen],
   );
 
   return (
     <BagContext.Provider value={value}>
       {children}
-      <BagDialog />
+      <BagDialog open={isOpen} onClose={() => setOpen(false)} />
       <CartPill toast={toast} />
     </BagContext.Provider>
   );
