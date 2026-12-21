@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { Suspense, useMemo, useState } from "react";
 import {
   Image as ImageIcon,
   Layers,
@@ -63,7 +63,7 @@ const DEFAULT_FORM: LookFormState = {
   products: [],
 };
 
-export default function AdminLooksPage() {
+function AdminLooksContent() {
   const { localize, formatPrice } = usePreferences();
   const { data: languages = [] } = useLanguages(false);
 
@@ -78,7 +78,7 @@ export default function AdminLooksPage() {
       })
     : looksRaw;
   const { data: productsData } = useProducts({ limit: 100 }, true);
-  const allProducts = productsData?.products ?? [];
+  const allProducts = useMemo(() => productsData?.products ?? [], [productsData]);
 
   const createMutation = useCreateLook();
   const updateMutation = useUpdateLook();
@@ -690,5 +690,21 @@ export default function AdminLooksPage() {
         )}
       </div>
     </div>
+  );
+}
+
+function AdminLooksFallback() {
+  return (
+    <div className="flex min-h-[40vh] items-center justify-center">
+      <Loader2 className="size-5 animate-spin text-muted" />
+    </div>
+  );
+}
+
+export default function AdminLooksPage() {
+  return (
+    <Suspense fallback={<AdminLooksFallback />}>
+      <AdminLooksContent />
+    </Suspense>
   );
 }

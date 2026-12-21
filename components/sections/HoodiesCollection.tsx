@@ -173,7 +173,6 @@ export default function HoodiesCollection() {
   const [active, setActive] = useState(0);
   // FIX 2 — slide direction: +1 = next (comes from right), -1 = prev (from left)
   const [direction, setDirection] = useState(1);
-  const [prevActive, setPrevActive] = useState<number | null>(null);
   const [flyingIdx, setFlyingIdx] = useState<number | null>(null);
   const [adding, setAdding] = useState(false);
   const [added, setAdded] = useState(false);
@@ -284,8 +283,6 @@ export default function HoodiesCollection() {
       let dir = next > curr ? 1 : -1;
       if (Math.abs(next - curr) > N / 2) dir = -dir;
       setDirection(dir);
-
-      setPrevActive(curr);
 
       const s0 = mod(curr + 1, N);
       const s1 = mod(curr + 2, N);

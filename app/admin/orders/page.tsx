@@ -9,6 +9,7 @@ import {
   ShoppingBag,
 } from "lucide-react";
 import { toast } from "sonner";
+import { Pagination } from "@/components/common/Pagination";
 import { SearchFilterBar } from "@/components/common/filters/search-filter-bar";
 import { useUrlParams } from "@/components/common/filters/use-url-params";
 import { OrderDetailPanel } from "@/components/orders/OrderDetailPanel";
@@ -19,28 +20,34 @@ import { getApiErrorMessage } from "@/lib/api/client";
 import type {
   AdminOrderActionStatus,
   AdminOrderRecord,
-  OrderPaymentStatus,
-  OrderStatus,
 } from "@/lib/api/types";
-import { formatDateTime, paymentMethodLabel } from "@/lib/payments";
+import {
+  effectivePaymentStatus,
+  formatDateTime,
+  isCodOrder,
+  normalizeOrderStatus,
+  normalizePaymentStatus,
+  orderStatusLabel,
+  paymentMethodLabel,
+  type OrderLifecycleStatus,
+  type PaymentOutcomeStatus,
+} from "@/lib/payments";
 import { cn } from "@/lib/utils";
 
-const STATUS_FILTERS: { value: "" | OrderStatus; label: string }[] = [
+const ORDER_STATUS_FILTERS: { value: "" | OrderLifecycleStatus; label: string }[] = [
   { value: "", label: "All" },
-  { value: "awaiting_payment", label: "Awaiting payment" },
-  { value: "paid", label: "Paid" },
+  { value: "placed", label: "Placed" },
   { value: "shipped", label: "Shipped" },
-  { value: "completed", label: "Completed" },
-  { value: "failed", label: "Failed" },
+  { value: "delivered", label: "Delivered" },
   { value: "cancelled", label: "Cancelled" },
 ];
 
-const PAYMENT_STATUS_OPTIONS: { value: "" | OrderPaymentStatus; label: string }[] = [
-  { value: "", label: "All payments" },
-  { value: "pending", label: "Payment pending" },
+const PAYMENT_STATUS_FILTERS: { value: "" | PaymentOutcomeStatus; label: string }[] = [
+  { value: "", label: "All" },
+  { value: "pending", label: "Unpaid" },
   { value: "success", label: "Paid" },
-  { value: "failed", label: "Payment failed" },
-  { value: "cancelled", label: "Payment cancelled" },
+  { value: "failed", label: "Failed" },
+  { value: "cancelled", label: "Cancelled" },
 ];
 
 const PAYMENT_METHOD_OPTIONS = [
@@ -51,23 +58,24 @@ const PAYMENT_METHOD_OPTIONS = [
   { value: "cod", label: "Cash on Delivery" },
 ];
 
-function nextStatusOptions(order: AdminOrderRecord): { value: AdminOrderActionStatus; label: string }[] {
-  switch (order.status) {
-    case "paid":
-      return [
-        { value: "shipped", label: "Mark as shipped" },
-        { value: "completed", label: "Mark as completed" },
-        { value: "cancelled", label: "Cancel order" },
-      ];
-    case "shipped":
-      return [{ value: "completed", label: "Mark as completed" }];
-    case "awaiting_payment":
-    case "pending":
-    case "failed":
-      return [{ value: "cancelled", label: "Cancel order" }];
-    default:
-      return [];
+function nextStatusOptions(
+  order: AdminOrderRecord,
+): { value: AdminOrderActionStatus; label: string }[] {
+  const status = normalizeOrderStatus(order.status);
+  const cod = isCodOrder(order);
+  const paid = effectivePaymentStatus(order) === "success";
+  if (status === "placed") {
+    // Online orders can only be shipped once paid; COD orders ship unpaid and are paid on delivery.
+    if (!paid && !cod) return [{ value: "cancelled", label: "Cancel order" }];
+    return [
+      { value: "shipped", label: "Mark as shipped" },
+      { value: "cancelled", label: "Cancel order" },
+    ];
   }
+  if (status === "shipped") {
+    return [{ value: "delivered", label: "Mark as delivered" }];
+  }
+  return [];
 }
 
 function AdminOrdersSkeleton() {
@@ -89,16 +97,24 @@ function AdminOrdersSkeleton() {
 
 function AdminOrdersContent() {
   const { formatPrice } = usePreferences();
-  const { sp, update, listQuery } = useUrlParams();
+  const { sp, update, listQuery, getNumber } = useUrlParams();
   const page = listQuery.page;
+  const limit = Math.min(100, Math.max(1, getNumber("limit", 10)));
   const search = listQuery.search ?? "";
-  const statusFilter = (sp.get("status") ?? "") as "" | OrderStatus;
-  const paymentStatusFilter = (sp.get("payment_status") ?? "") as "" | OrderPaymentStatus;
-  const paymentMethodFilter = sp.get("payment_method") ?? "";
+
+  const rawStatus = (sp.get("status") ?? "").toLowerCase().trim();
+  const statusFilter: "" | OrderLifecycleStatus = rawStatus
+    ? normalizeOrderStatus(rawStatus)
+    : "";
+  const rawPaymentStatus = (sp.get("payment_status") ?? "").toLowerCase().trim();
+  const paymentStatusFilter: "" | PaymentOutcomeStatus = rawPaymentStatus
+    ? normalizePaymentStatus(rawPaymentStatus)
+    : "";
+  const paymentMethodFilter = (sp.get("payment_method") ?? "").toLowerCase().trim();
 
   const { data, isLoading, isError, error, refetch, isFetching } = useAdminOrders({
     page,
-    limit: 15,
+    limit,
     ...(search ? { search } : {}),
     ...(statusFilter ? { status: statusFilter } : {}),
     ...(paymentStatusFilter ? { payment_status: paymentStatusFilter } : {}),
@@ -125,9 +141,12 @@ function AdminOrdersContent() {
       { id: order.id, status: next },
       {
         onSuccess: () => {
-          toast.success(
-            `${order.order_number} ${next === "cancelled" ? "cancelled" : `marked as ${next}`}.`,
-          );
+          const base = `${order.order_number} ${next === "cancelled" ? "cancelled" : `marked as ${next}`}.`;
+          const codPaidNote =
+            next === "delivered" && isCodOrder(order)
+              ? " Cash on Delivery payment marked as paid."
+              : "";
+          toast.success(`${base}${codPaidNote}`);
         },
         onError: (err) => {
           toast.error(getApiErrorMessage(err, "Could not update the order status."));
@@ -171,7 +190,10 @@ function AdminOrdersContent() {
       {/* Filters */}
       <div className="mb-5 flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter by order status">
-          {STATUS_FILTERS.map((item) => {
+          <span className="mr-1 text-[10px] font-semibold tracking-[0.14em] text-muted uppercase">
+            Order status
+          </span>
+          {ORDER_STATUS_FILTERS.map((item) => {
             const active = statusFilter === item.value;
             return (
               <button
@@ -190,20 +212,30 @@ function AdminOrdersContent() {
           })}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <select
-            aria-label="Filter by payment status"
-            value={paymentStatusFilter}
-            onChange={(e) => update({ payment_status: e.target.value || undefined })}
-            className="rounded-md border border-ink/15 bg-nav/60 px-3 py-1.5 text-xs font-medium text-ink focus:border-ink focus:outline-none"
-          >
-            {PAYMENT_STATUS_OPTIONS.map((option) => (
-              <option key={option.value || "all"} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter by payment status">
+          <span className="mr-1 text-[10px] font-semibold tracking-[0.14em] text-muted uppercase">
+            Payment status
+          </span>
+          {PAYMENT_STATUS_FILTERS.map((item) => {
+            const active = paymentStatusFilter === item.value;
+            return (
+              <button
+                key={item.value || "all"}
+                type="button"
+                aria-pressed={active}
+                onClick={() => update({ payment_status: item.value || undefined })}
+                className={cn(
+                  "cursor-pointer rounded-full px-3 py-1.5 text-xs font-medium transition-colors",
+                  active ? "bg-ink text-white" : "bg-nav text-muted hover:text-ink",
+                )}
+              >
+                {item.label}
+              </button>
+            );
+          })}
+        </div>
 
+        <div className="flex flex-wrap items-center gap-2">
           <select
             aria-label="Filter by payment method"
             value={paymentMethodFilter}
@@ -258,21 +290,22 @@ function AdminOrdersContent() {
         </div>
       ) : (
         <div className="overflow-x-auto rounded-lg border border-ink/8">
-          <table className="w-full min-w-[920px] border-collapse text-left text-sm">
+          <table className="w-full min-w-[1060px] border-collapse text-left text-sm">
             <thead>
               <tr className="border-b border-border bg-nav/80 text-xs font-medium tracking-[0.04em] text-muted uppercase">
                 <th className="px-4 py-3">Order</th>
                 <th className="px-4 py-3">Customer</th>
-                <th className="px-4 py-3">Payment</th>
+                <th className="px-4 py-3">Payment Method</th>
                 <th className="px-4 py-3">Total</th>
-                <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3">Payment Status</th>
+                <th className="px-4 py-3">Order Status</th>
                 <th className="px-4 py-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border bg-white">
               {isLoading ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-12 text-center text-xs text-muted">
+                  <td colSpan={7} className="px-4 py-12 text-center text-xs text-muted">
                     <span className="inline-flex items-center gap-2">
                       <Loader2 className="size-4 animate-spin" />
                       Loading orders...
@@ -281,7 +314,7 @@ function AdminOrdersContent() {
                 </tr>
               ) : orders.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-12 text-center">
+                  <td colSpan={7} className="px-4 py-12 text-center">
                     <div className="mx-auto flex max-w-sm flex-col items-center">
                       <span className="flex size-11 items-center justify-center rounded-full bg-nav text-ink">
                         <ShoppingBag className="size-5" />
@@ -313,6 +346,7 @@ function AdminOrdersContent() {
                   const customerName =
                     order.customer_name || order.user_full_name || "Guest customer";
                   const customerEmail = order.customer_email || order.user_email || "—";
+                  const paymentStatus = effectivePaymentStatus(order);
 
                   return (
                     <Fragment key={order.id}>
@@ -344,7 +378,6 @@ function AdminOrdersContent() {
                           <p className="m-0 text-xs font-medium text-ink">
                             {paymentMethodLabel(order.payment_method_code)}
                           </p>
-                          <PaymentStatusBadge status={order.payment_status} className="mt-1.5" />
                           {order.transaction_id && (
                             <p
                               className="m-0 mt-1 max-w-[170px] truncate text-[11px] text-muted"
@@ -365,13 +398,14 @@ function AdminOrdersContent() {
                         </td>
 
                         <td className="px-4 py-3.5">
-                          <OrderStatusBadge status={order.status} />
+                          <PaymentStatusBadge status={paymentStatus} />
                         </td>
 
                         <td className="px-4 py-3.5">
-                          <div className="flex flex-wrap items-center justify-end gap-2">
+                          <OrderStatusBadge status={order.status} />
+                          <div className="mt-2">
                             {options.length > 0 ? (
-                              <div className="relative">
+                              <div className="relative inline-block">
                                 <select
                                   aria-label={`Update status for ${order.order_number}`}
                                   value=""
@@ -398,36 +432,40 @@ function AdminOrdersContent() {
                                 )}
                               </div>
                             ) : (
-                              <span className="text-[11px] text-muted">No actions</span>
+                              <span className="text-[11px] text-muted">
+                                {orderStatusLabel(order.status)} — no further actions
+                              </span>
                             )}
-
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setExpanded((prev) =>
-                                  prev === order.order_number ? null : order.order_number,
-                                )
-                              }
-                              aria-expanded={isExpanded}
-                              aria-controls={`admin-order-details-${order.order_number}`}
-                              className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-ink/15 bg-white px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-nav"
-                            >
-                              {isExpanded ? "Hide details" : "View details"}
-                              <ChevronDown
-                                className={cn(
-                                  "size-3.5 transition-transform duration-300 ease-vestra",
-                                  isExpanded && "rotate-180",
-                                )}
-                              />
-                            </button>
                           </div>
+                        </td>
+
+                        <td className="px-4 py-3.5 text-right">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpanded((prev) =>
+                                prev === order.order_number ? null : order.order_number,
+                              )
+                            }
+                            aria-expanded={isExpanded}
+                            aria-controls={`admin-order-details-${order.order_number}`}
+                            className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-ink/15 bg-white px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-nav"
+                          >
+                            {isExpanded ? "Hide details" : "View details"}
+                            <ChevronDown
+                              className={cn(
+                                "size-3.5 transition-transform duration-300 ease-vestra",
+                                isExpanded && "rotate-180",
+                              )}
+                            />
+                          </button>
                         </td>
                       </tr>
 
                       {isExpanded && (
                         <tr>
                           <td
-                            colSpan={6}
+                            colSpan={7}
                             className="p-0"
                             id={`admin-order-details-${order.order_number}`}
                           >
@@ -444,30 +482,17 @@ function AdminOrdersContent() {
         </div>
       )}
 
-      {pagination && pagination.totalPages > 1 && (
-        <div className="mt-4 flex items-center justify-between text-xs text-muted">
-          <span>
-            Page {pagination.page} of {pagination.totalPages} ({pagination.total} total)
-          </span>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              disabled={page <= 1}
-              onClick={() => update({ page: Math.max(1, page - 1) })}
-              className="cursor-pointer rounded-md border border-ink/15 bg-white px-3 py-1.5 font-medium text-ink disabled:opacity-40"
-            >
-              Previous
-            </button>
-            <button
-              type="button"
-              disabled={page >= pagination.totalPages}
-              onClick={() => update({ page: page + 1 })}
-              className="cursor-pointer rounded-md border border-ink/15 bg-white px-3 py-1.5 font-medium text-ink disabled:opacity-40"
-            >
-              Next
-            </button>
-          </div>
-        </div>
+      {pagination && (
+        <Pagination
+          page={pagination.page}
+          totalPages={pagination.totalPages}
+          total={pagination.total}
+          limit={limit}
+          onPageChange={(nextPage) => update({ page: nextPage })}
+          onLimitChange={(nextLimit) => update({ limit: nextLimit })}
+          limitOptions={[5, 10, 15, 25, 50]}
+          itemLabel="orders"
+        />
       )}
     </div>
   );

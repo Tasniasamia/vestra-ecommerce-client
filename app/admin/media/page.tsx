@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { Pagination } from "@/components/common/Pagination";
 import { ImagePreviewButton } from "@/components/media/ImagePreviewModal";
 import { ImageUploader } from "@/components/media/ImageUploader";
 import { useDeleteMedia, useMediaList } from "@/hooks/api/use-media";
@@ -12,10 +13,11 @@ import type { MediaType } from "@/lib/api/types";
 export default function AdminMediaPage() {
   const [typeFilter, setTypeFilter] = useState<MediaType | "">("");
   const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(12);
 
   const { data, isLoading } = useMediaList({
     page,
-    limit: 12,
+    limit,
     ...(typeFilter ? { type: typeFilter } : {}),
   });
   const deleteMediaMutation = useDeleteMedia();
@@ -129,30 +131,21 @@ export default function AdminMediaPage() {
           </div>
         )}
 
-        {pagination && pagination.totalPages > 1 && (
-          <div className="mt-5 flex items-center justify-between text-xs text-muted">
-            <span>
-              Page {pagination.page} of {pagination.totalPages} ({pagination.total} assets)
-            </span>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                disabled={page <= 1}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                className="cursor-pointer rounded-md border border-ink/15 bg-white px-3 py-1.5 font-medium text-ink disabled:opacity-40"
-              >
-                Previous
-              </button>
-              <button
-                type="button"
-                disabled={page >= pagination.totalPages}
-                onClick={() => setPage((p) => p + 1)}
-                className="cursor-pointer rounded-md border border-ink/15 bg-white px-3 py-1.5 font-medium text-ink disabled:opacity-40"
-              >
-                Next
-              </button>
-            </div>
-          </div>
+        {pagination && (
+          <Pagination
+            page={pagination.page}
+            totalPages={pagination.totalPages}
+            total={pagination.total}
+            limit={limit}
+            onPageChange={setPage}
+            onLimitChange={(nextLimit) => {
+              setLimit(nextLimit);
+              setPage(1);
+            }}
+            limitOptions={[12, 24, 48]}
+            itemLabel="assets"
+            className="mt-5"
+          />
         )}
       </div>
     </div>

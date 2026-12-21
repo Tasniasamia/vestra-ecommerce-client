@@ -1,6 +1,10 @@
 import Link from "next/link";
 import { ArrowLeft, Layers } from "lucide-react";
 
+// Dynamic fallback params are unknown at build time, so route hooks like
+// `usePathname()` in the layout chrome cannot resolve during prerender.
+export const instant = false;
+
 const MODULE_META: Record<string, { group: string; title: string; description: string }> = {
   categories: {
     group: "Product Management",
@@ -21,6 +25,11 @@ const MODULE_META: Record<string, { group: string; title: string; description: s
     group: "Sales",
     title: "Orders",
     description: "Track customer orders, fulfillment progress, and shipping statuses.",
+  },
+  payment: {
+    group: "Sales",
+    title: "Payments",
+    description: "Monitor income, received payments and outstanding account receivables.",
   },
   "payment-methods": {
     group: "Sales",

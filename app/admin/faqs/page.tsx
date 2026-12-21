@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
-import { Pencil, Plus, Search, Trash2, X } from "lucide-react";
+import { Suspense, useState, type FormEvent } from "react";
+import { Loader2, Pencil, Plus, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { authLabelClass, getAuthInputClass } from "@/components/auth/AuthShell";
 import { LocalizedInput } from "@/components/form/LocalizedInput";
@@ -14,20 +14,22 @@ import {
   useUpdateFaq,
 } from "@/hooks/api/use-i18n";
 import { getApiErrorMessage } from "@/lib/api/client";
+import { Pagination } from "@/components/common/Pagination";
 import { SearchFilterBar } from "@/components/common/filters/search-filter-bar";
 import { useUrlParams } from "@/components/common/filters/use-url-params";
 import type { FaqRecord, LocalizedString } from "@/lib/api/types";
 
-export default function AdminFaqsPage() {
+function AdminFaqsContent() {
   const { localize } = usePreferences();
   const { data: activeLanguages = [] } = useLanguages(true);
 
-  const { update, listQuery } = useUrlParams();
+  const { update, listQuery, getNumber } = useUrlParams();
   const page = listQuery.page;
+  const limit = Math.min(100, Math.max(1, getNumber("limit", 10)));
 
   const { data, isLoading } = useFaqs({
     page,
-    limit: 10,
+    limit,
     ...(listQuery.search ? { search: listQuery.search } : {}),
   });
 
@@ -305,32 +307,35 @@ export default function AdminFaqsPage() {
           </table>
         </div>
 
-        {pagination && pagination.totalPages > 1 && (
-          <div className="mt-4 flex items-center justify-between text-xs text-muted">
-            <span>
-              Page {pagination.page} of {pagination.totalPages}
-            </span>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                disabled={page <= 1}
-                onClick={() => update({ page: Math.max(1, page - 1) })}
-                className="cursor-pointer rounded-md border border-ink/15 bg-white px-3 py-1.5 font-medium text-ink disabled:opacity-40"
-              >
-                Previous
-              </button>
-              <button
-                type="button"
-                disabled={page >= pagination.totalPages}
-                onClick={() => update({ page: page + 1 })}
-                className="cursor-pointer rounded-md border border-ink/15 bg-white px-3 py-1.5 font-medium text-ink disabled:opacity-40"
-              >
-                Next
-              </button>
-            </div>
-          </div>
+        {pagination && (
+          <Pagination
+            page={pagination.page}
+            totalPages={pagination.totalPages}
+            total={pagination.total}
+            limit={limit}
+            onPageChange={(nextPage) => update({ page: nextPage })}
+            onLimitChange={(nextLimit) => update({ limit: nextLimit })}
+            limitOptions={[10, 20, 50]}
+            itemLabel="FAQs"
+          />
         )}
       </div>
     </div>
+  );
+}
+
+function AdminFaqsFallback() {
+  return (
+    <div className="flex min-h-[40vh] items-center justify-center">
+      <Loader2 className="size-5 animate-spin text-muted" />
+    </div>
+  );
+}
+
+export default function AdminFaqsPage() {
+  return (
+    <Suspense fallback={<AdminFaqsFallback />}>
+      <AdminFaqsContent />
+    </Suspense>
   );
 }

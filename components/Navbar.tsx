@@ -123,7 +123,10 @@ export default function Navbar({ bagCount }: NavbarProps) {
   const count = bagCount ?? (loggedIn ? apiCount : bag.entries.length);
 
   const [open, setOpen] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
+  // Keyed by pathname so the account dropdown closes automatically on route changes.
+  const [menuOpenPath, setMenuOpenPath] = useState<string | null>(null);
+  const menuOpen = menuOpenPath === pathname;
+  const setMenuOpen = (next: boolean) => setMenuOpenPath(next ? pathname : null);
   const [scrolled, setScrolled] = useState(false);
   const [hasTokens, setHasTokens] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -160,11 +163,11 @@ export default function Navbar({ bagCount }: NavbarProps) {
     if (!menuOpen) return;
     const onPointerDown = (e: MouseEvent) => {
       if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
-        setMenuOpen(false);
+        setMenuOpenPath(null);
       }
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setMenuOpen(false);
+      if (e.key === "Escape") setMenuOpenPath(null);
     };
     document.addEventListener("mousedown", onPointerDown);
     window.addEventListener("keydown", onKey);
@@ -173,11 +176,6 @@ export default function Navbar({ bagCount }: NavbarProps) {
       window.removeEventListener("keydown", onKey);
     };
   }, [menuOpen]);
-
-  // Close dropdown on route change
-  useEffect(() => {
-    setMenuOpen(false);
-  }, [pathname]);
 
   useEffect(() => {
     if (!open) return;
@@ -271,7 +269,7 @@ export default function Navbar({ bagCount }: NavbarProps) {
             <div ref={dropdownRef} className="relative">
               <button
                 type="button"
-                onClick={() => setMenuOpen((prev) => !prev)}
+                onClick={() => setMenuOpen(!menuOpen)}
                 aria-expanded={menuOpen}
                 aria-haspopup="menu"
                 aria-label="Account menu"

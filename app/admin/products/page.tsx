@@ -1,10 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { Suspense, useMemo, useState } from "react";
 import Link from "next/link";
 import {
-  AlertTriangle,
-  CheckCircle2,
   ExternalLink,
   Heart,
   Loader2,
@@ -12,8 +10,6 @@ import {
   Package,
   Pencil,
   Plus,
-  Search,
-  ShieldAlert,
   Sparkles,
   Trash2,
   X,
@@ -24,7 +20,7 @@ import { VirtualTryOnPanel } from "@/components/admin/VirtualTryOnPanel";
 import { LocalizedInput } from "@/components/form/LocalizedInput";
 import { ImageUploader, type DeferredImageValue } from "@/components/media/ImageUploader";
 import { deleteMediaFile, uploadMediaFile } from "@/hooks/api/use-media";
-import { isPendingImage, revokePendingImage } from "@/lib/media/deferred";
+import { revokePendingImage } from "@/lib/media/deferred";
 import { MultiImageUploader, type GalleryImage } from "@/components/media/MultiImageUploader";
 import { usePreferences } from "@/components/providers/PreferencesProvider";
 import { useLanguages } from "@/hooks/api/use-i18n";
@@ -37,6 +33,7 @@ import {
   useToggleProductStatus,
   useUpdateProduct,
 } from "@/hooks/api/use-catalog";
+import { Pagination } from "@/components/common/Pagination";
 import { SearchFilterBar } from "@/components/common/filters/search-filter-bar";
 import { useUrlParams } from "@/components/common/filters/use-url-params";
 import { buildProductListParams } from "@/lib/api/list-query";
@@ -164,7 +161,7 @@ const DEFAULT_FORM: ProductFormState = {
   hoodie_validation: null,
 };
 
-export default function AdminProductsPage() {
+function AdminProductsContent() {
   const { localize, formatPrice } = usePreferences();
   const { data: languages = [] } = useLanguages(false);
 
@@ -173,17 +170,18 @@ export default function AdminProductsPage() {
   // All categories for filter display
   const { data: allCategories = [] } = useCategories(true);
 
-  const { sp, update, listQuery } = useUrlParams();
+  const { sp, update, listQuery, getNumber } = useUrlParams();
   const filterType = sp.get("type") ?? "";
   const filterCategoryId = sp.get("category_id") ?? "";
   const page = listQuery.page;
+  const limit = Math.min(100, Math.max(1, getNumber("limit", 20)));
 
   const productFilters = buildProductListParams({
     search: listQuery.search,
     type: filterType || undefined,
     category_id: filterCategoryId || undefined,
     page,
-    limit: 20,
+    limit,
     sort_by: listQuery.sort_by,
     sort_dir: listQuery.sort_dir,
     min_price: listQuery.min_price,
@@ -284,28 +282,6 @@ export default function AdminProductsPage() {
       hoodie_validation: nextType === "Hoodie" ? prev.hoodie_validation : null,
       variants: prev.id == null ? emptyVariants(nextType) : prev.variants,
     }));
-  };
-
-  const triggerAutoInspectThumbnail = (mediaId: number | null, imageUrl: string) => {
-    inspectImageMutation.mutate(
-      {
-        media_id: mediaId,
-        image_url: imageUrl,
-        product_type: form.product_type,
-        category_id: form.category_id ? Number(form.category_id) : null,
-        product_id: form.id ?? null,
-        image_role: "thumbnail",
-      },
-      {
-        onSuccess: (res) => {
-          setThumbnailInspection(res);
-          if (res.status === "approved") toast.success(res.message);
-          else if (res.status === "manual_review") toast.info(res.message);
-          else toast.warning(res.message);
-        },
-        onError: (err) => toast.error(getApiErrorMessage(err)),
-      },
-    );
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -1315,32 +1291,36 @@ export default function AdminProductsPage() {
           </div>
         )}
 
-        {pagination && pagination.totalPages > 1 && (
-          <div className="flex items-center justify-between border-t border-[#EDF1F4] px-5 py-3 text-xs text-[#56616A]">
-            <span>
-              Page {pagination.page} of {pagination.totalPages} ({pagination.total} products)
-            </span>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                disabled={pagination.page <= 1}
-                onClick={() => update({ page: Math.max(1, page - 1) })}
-                className="rounded-lg border border-[#DCE3E8] px-3 py-1.5 disabled:opacity-40"
-              >
-                Previous
-              </button>
-              <button
-                type="button"
-                disabled={pagination.page >= pagination.totalPages}
-                onClick={() => update({ page: page + 1 })}
-                className="rounded-lg border border-[#DCE3E8] px-3 py-1.5 disabled:opacity-40"
-              >
-                Next
-              </button>
-            </div>
-          </div>
+        {pagination && (
+          <Pagination
+            page={pagination.page}
+            totalPages={pagination.totalPages}
+            total={pagination.total}
+            limit={limit}
+            onPageChange={(nextPage) => update({ page: nextPage })}
+            onLimitChange={(nextLimit) => update({ limit: nextLimit })}
+            limitOptions={[10, 20, 50]}
+            itemLabel="products"
+            className="mt-3"
+          />
         )}
       </div>
     </div>
+  );
+}
+
+function AdminProductsFallback() {
+  return (
+    <div className="flex min-h-[40vh] items-center justify-center">
+      <Loader2 className="size-5 animate-spin text-muted" />
+    </div>
+  );
+}
+
+export default function AdminProductsPage() {
+  return (
+    <Suspense fallback={<AdminProductsFallback />}>
+      <AdminProductsContent />
+    </Suspense>
   );
 }

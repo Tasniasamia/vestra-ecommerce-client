@@ -1,7 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import { useSearchParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -14,6 +21,7 @@ import {
   Lock,
   RefreshCw,
   ShoppingBag,
+  X,
   XCircle,
 } from "lucide-react";
 import { ItemVariantMeta } from "@/components/product/ItemVariantMeta";
@@ -30,6 +38,7 @@ import { useBag } from "@/lib/bag";
 import {
   clearPendingPayment,
   formatDateTime,
+  normalizeOrderStatus,
   orderStatusLabel,
   paymentMethodLabel,
   paymentStatusLabel,
@@ -44,6 +53,7 @@ export type PaymentResultMode = "success" | "failed" | "cancel";
 type DisplayState =
   | "loading"
   | "success"
+  | "cod_placed"
   | "pending"
   | "failed"
   | "cancelled"
@@ -270,15 +280,94 @@ function OrderBreakdown({ order }: { order: OrderRecord }) {
   );
 }
 
+function CodOrderPlacedModal({
+  orderNumber,
+  onClose,
+}: {
+  orderNumber?: string | null;
+  onClose: () => void;
+}) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-ink/50 p-4 backdrop-blur-xs"
+      role="presentation"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="cod-order-placed-title"
+        className="relative w-full max-w-md overflow-hidden rounded-2xl border border-ink/10 bg-white p-6 text-center shadow-[0_24px_70px_rgba(24,34,45,0.22)] sm:p-8"
+      >
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close popup"
+          className="absolute top-3.5 right-3.5 inline-flex size-8 cursor-pointer items-center justify-center rounded-full text-muted transition-colors hover:bg-nav hover:text-ink"
+        >
+          <X className="size-4" />
+        </button>
+
+        <span className="mx-auto flex size-14 items-center justify-center rounded-full border border-emerald-600/15 bg-emerald-50 text-emerald-600">
+          <CheckCircle2 className="size-7" />
+        </span>
+        <p className="mt-5 text-[11px] font-medium tracking-[0.2em] text-emerald-700 uppercase">
+          Cash on Delivery
+        </p>
+        <h2
+          id="cod-order-placed-title"
+          className="mt-1.5 text-2xl font-semibold tracking-[-0.02em] text-ink"
+        >
+          Order has been placed
+        </h2>
+        <p className="mt-2 text-sm leading-relaxed text-muted">
+          {orderNumber ? (
+            <>
+              Your order <span className="font-medium text-ink">{orderNumber}</span> has been
+              placed successfully.
+            </>
+          ) : (
+            "Your order has been placed successfully."
+          )}{" "}
+          Pay cash when it is delivered — payment stays unpaid until delivery.
+        </p>
+
+        <div className="mt-6 flex flex-col gap-2.5 sm:flex-row sm:justify-center">
+          <Link href={ordersHref(orderNumber)} className={primaryButtonClass}>
+            View my orders
+            <ArrowRight className="size-4" />
+          </Link>
+          <Link href="/product" className={secondaryButtonClass}>
+            <ShoppingBag className="size-4" />
+            Continue shopping
+          </Link>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function PaymentResult({ mode }: { mode: PaymentResultMode }) {
   const qc = useQueryClient();
   const { clear: clearBag } = useBag();
   const cartClearedRef = useRef(false);
+  const [codPopupOpen, setCodPopupOpen] = useState(true);
   const searchParams = useSearchParams();
   const sessionId = searchParams.get("session_id") ?? searchParams.get("sessionId");
   const tranId = searchParams.get("tran_id") ?? searchParams.get("tranId");
   const valId = searchParams.get("val_id") ?? searchParams.get("valId");
   const statusParam = searchParams.get("status");
+  const methodParam = (searchParams.get("method") ?? "").toLowerCase();
   const urlOrder =
     searchParams.get("order") ??
     searchParams.get("order_number") ??
@@ -329,10 +418,25 @@ export default function PaymentResult({ mode }: { mode: PaymentResultMode }) {
   );
   const order = data?.order ?? detailQuery.data ?? null;
 
-  // Successful payment (gateway or COD): the backend clears the cart — mirror that
+  const codFlow =
+    methodParam === "cod" ||
+    data?.method?.toLowerCase() === "cod" ||
+    order?.payment_method_code?.toLowerCase() === "cod" ||
+    Boolean(data?.transactionId?.toUpperCase().startsWith("COD-")) ||
+    Boolean(order?.transaction_id?.toUpperCase().startsWith("COD-"));
+  const codDelivered = Boolean(order && normalizeOrderStatus(order.status) === "delivered");
+  const codPlaced =
+    Boolean(data) &&
+    mode === "success" &&
+    codFlow &&
+    !codDelivered &&
+    (data?.status === "pending" || data?.status === "success");
+  const orderPlaced = data?.status === "success" || codPlaced;
+
+  // Successful payment (gateway or COD order placed): the backend clears the cart — mirror that
   // immediately in the cached cart, local styling bag and order lists.
   useEffect(() => {
-    if (data?.status !== "success" || cartClearedRef.current) return;
+    if (!orderPlaced || cartClearedRef.current) return;
     cartClearedRef.current = true;
     clearPendingPayment();
     clearBag();
@@ -342,7 +446,7 @@ export default function PaymentResult({ mode }: { mode: PaymentResultMode }) {
     void qc.invalidateQueries({ queryKey: queryKeys.cart.all });
     void qc.invalidateQueries({ queryKey: queryKeys.orders.all });
     void qc.invalidateQueries({ queryKey: queryKeys.payments.all });
-  }, [data?.status, clearBag, qc]);
+  }, [orderPlaced, clearBag, qc]);
 
   const ready = hasUrlReference || isClient;
   const verifying = gateway !== "none" && verification.isLoading;
@@ -359,7 +463,8 @@ export default function PaymentResult({ mode }: { mode: PaymentResultMode }) {
     display = "loading";
   } else {
     const resolved: PaymentOutcomeStatus = data.status;
-    if (resolved === "success") display = "success";
+    if (codPlaced) display = "cod_placed";
+    else if (resolved === "success") display = "success";
     else if (resolved === "failed") display = "failed";
     else if (resolved === "cancelled") display = "cancelled";
     else display = mode === "success" ? "pending" : mode === "cancel" ? "cancelled" : "failed";
@@ -403,13 +508,55 @@ export default function PaymentResult({ mode }: { mode: PaymentResultMode }) {
         : null;
 
   const refreshing = verification.isFetching;
-  const isCod =
-    shownSummary?.method?.toLowerCase() === "cod" ||
-    Boolean(shownSummary?.transactionId?.toUpperCase().startsWith("COD-"));
 
   /* ---------------- Loading ---------------- */
   if (display === "loading") {
     return <LoadingView referenceLabel={referenceLabel} />;
+  }
+
+  /* ---------------- COD order placed (payment stays unpaid until delivery) ---------------- */
+  if (display === "cod_placed") {
+    return (
+      <>
+        {codPopupOpen && (
+          <CodOrderPlacedModal
+            orderNumber={orderNumber}
+            onClose={() => setCodPopupOpen(false)}
+          />
+        )}
+        <ResultShell>
+          <div className="flex flex-col items-center text-center">
+            <span className="flex size-14 items-center justify-center rounded-full border border-emerald-600/15 bg-emerald-50 text-emerald-600">
+              <CheckCircle2 className="size-7" />
+            </span>
+            <p className="mt-6 text-[11px] font-medium tracking-[0.2em] text-emerald-700 uppercase">
+              Order placed
+            </p>
+            <h1 className="mt-2 text-[28px] leading-[1.12] font-normal tracking-[-0.03em] text-ink sm:text-[34px]">
+              Thank you for your order
+            </h1>
+            <p className="mt-3 max-w-md text-sm leading-relaxed text-muted">
+              Your order has been placed successfully. Cash on Delivery — payment stays unpaid
+              until the order is delivered.
+            </p>
+          </div>
+
+          {shownSummary && <SummaryRows summary={shownSummary} />}
+          {order && <OrderBreakdown order={order} />}
+
+          <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:justify-center">
+            <Link href={ordersHref(orderNumber)} className={primaryButtonClass}>
+              View my orders
+              <ArrowRight className="size-4" />
+            </Link>
+            <Link href="/product" className={secondaryButtonClass}>
+              <ShoppingBag className="size-4" />
+              Continue shopping
+            </Link>
+          </div>
+        </ResultShell>
+      </>
+    );
   }
 
   /* ---------------- Success ---------------- */
@@ -421,15 +568,14 @@ export default function PaymentResult({ mode }: { mode: PaymentResultMode }) {
             <CheckCircle2 className="size-7" />
           </span>
           <p className="mt-6 text-[11px] font-medium tracking-[0.2em] text-emerald-700 uppercase">
-            {isCod ? "Order placed" : "Payment received"}
+            Payment received
           </p>
           <h1 className="mt-2 text-[28px] leading-[1.12] font-normal tracking-[-0.03em] text-ink sm:text-[34px]">
-            {isCod ? "Order confirmed" : "Payment confirmed"}
+            Payment confirmed
           </h1>
           <p className="mt-3 max-w-md text-sm leading-relaxed text-muted">
-            {isCod
-              ? "Your order has been placed successfully. Please keep the exact amount ready for cash on delivery."
-              : "Thank you — your payment was received and your order is confirmed. A confirmation has been recorded on your account."}
+            Thank you — your payment was received and your order is confirmed. A confirmation
+            has been recorded on your account.
           </p>
         </div>
 
@@ -496,7 +642,7 @@ export default function PaymentResult({ mode }: { mode: PaymentResultMode }) {
   if (display === "failed" || display === "cancelled") {
     const cancelled = display === "cancelled";
     const orderCancelled =
-      String(order?.status ?? shownSummary?.orderStatus ?? "").toLowerCase() === "cancelled";
+      normalizeOrderStatus(order?.status ?? shownSummary?.orderStatus) === "cancelled";
 
     let description: string;
     if (orderCancelled) {

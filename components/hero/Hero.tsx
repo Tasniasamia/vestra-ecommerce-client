@@ -45,6 +45,7 @@ export default function Hero() {
       pieces: (l.products ?? []).map((p) => ({
         product: {
           id: p.slug,
+          dbId: p.id,
           name: localize(p.name) || p.slug,
           vendor: "VESTRA",
           type: p.subcategory || p.product_type || "Collection",
@@ -61,6 +62,8 @@ export default function Hero() {
             id: p.id * 100 + vIdx,
             a: v.available,
             o: [v.size] as [string],
+            variantId: v.id,
+            ...(v.color ? { color: v.color } : {}),
           })),
         },
         left: p.pin_left ?? 50,

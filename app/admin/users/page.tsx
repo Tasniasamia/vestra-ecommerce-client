@@ -1,25 +1,28 @@
 "use client";
 
-import { Search, Trash2 } from "lucide-react";
+import { Suspense } from "react";
+import { Loader2, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { useMe } from "@/hooks/api/use-auth";
 import { useDeleteUser, useUpdateMember, useUsers } from "@/hooks/api/use-users";
+import { Pagination } from "@/components/common/Pagination";
 import { SearchFilterBar } from "@/components/common/filters/search-filter-bar";
 import { useUrlParams } from "@/components/common/filters/use-url-params";
 import { getApiErrorMessage } from "@/lib/api/client";
 import type { UserRole } from "@/lib/api/types";
 
-export default function AdminUsersPage() {
+function AdminUsersContent() {
   const { data: meData } = useMe();
   const currentAdminId = meData?.user?.id;
 
-  const { update, listQuery, sp } = useUrlParams();
+  const { update, listQuery, sp, getNumber } = useUrlParams();
   const page = listQuery.page;
+  const limit = Math.min(100, Math.max(1, getNumber("limit", 10)));
   const roleFilter = (sp.get("role") ?? "") as "" | UserRole;
 
   const { data, isLoading } = useUsers({
     page,
-    limit: 10,
+    limit,
     ...(listQuery.search ? { search: listQuery.search } : {}),
     ...(roleFilter ? { role: roleFilter } : {}),
   });
@@ -186,31 +189,34 @@ export default function AdminUsersPage() {
         </table>
       </div>
 
-      {pagination && pagination.totalPages > 1 && (
-        <div className="mt-4 flex items-center justify-between text-xs text-muted">
-          <span>
-            Page {pagination.page} of {pagination.totalPages} ({pagination.total} total)
-          </span>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              disabled={page <= 1}
-              onClick={() => update({ page: Math.max(1, page - 1) })}
-              className="cursor-pointer rounded-md border border-ink/15 bg-white px-3 py-1.5 font-medium text-ink disabled:opacity-40"
-            >
-              Previous
-            </button>
-            <button
-              type="button"
-              disabled={page >= pagination.totalPages}
-              onClick={() => update({ page: page + 1 })}
-              className="cursor-pointer rounded-md border border-ink/15 bg-white px-3 py-1.5 font-medium text-ink disabled:opacity-40"
-            >
-              Next
-            </button>
-          </div>
-        </div>
+      {pagination && (
+        <Pagination
+          page={pagination.page}
+          totalPages={pagination.totalPages}
+          total={pagination.total}
+          limit={limit}
+          onPageChange={(nextPage) => update({ page: nextPage })}
+          onLimitChange={(nextLimit) => update({ limit: nextLimit })}
+          limitOptions={[10, 20, 50]}
+          itemLabel="users"
+        />
       )}
     </div>
+  );
+}
+
+function AdminUsersFallback() {
+  return (
+    <div className="flex min-h-[40vh] items-center justify-center">
+      <Loader2 className="size-5 animate-spin text-muted" />
+    </div>
+  );
+}
+
+export default function AdminUsersPage() {
+  return (
+    <Suspense fallback={<AdminUsersFallback />}>
+      <AdminUsersContent />
+    </Suspense>
   );
 }

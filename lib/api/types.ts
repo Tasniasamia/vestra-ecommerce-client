@@ -832,15 +832,24 @@ export interface AddCartItemPayload {
 }
 
 export type OrderStatus =
+  | "placed"
+  | "shipped"
+  | "delivered"
+  | "cancelled"
+  /** Legacy lifecycle values kept for older records returned by the API. */
   | "pending"
   | "awaiting_payment"
   | "paid"
   | "failed"
-  | "cancelled"
-  | "shipped"
   | "completed";
 
-export type OrderPaymentStatus = "pending" | "success" | "failed" | "cancelled";
+export type OrderPaymentStatus =
+  | "pending"
+  | "success"
+  | "failed"
+  | "cancelled"
+  /** Alias accepted from the API/URLs. */
+  | "cancel";
 
 export interface OrderItemRecord {
   id: number;
@@ -913,7 +922,7 @@ export interface PaginatedOrdersData {
   pagination: PaginationMeta;
 }
 
-export type AdminOrderActionStatus = "shipped" | "completed" | "cancelled";
+export type AdminOrderActionStatus = "shipped" | "delivered" | "cancelled";
 
 export interface CheckoutPayload {
   payment_method_id: number;
@@ -933,7 +942,7 @@ export interface CheckoutPayload {
 }
 
 /* ---------------- Payments ---------------- */
-export type PaymentStatus = "pending" | "success" | "failed" | "cancelled";
+export type PaymentStatus = "pending" | "success" | "failed" | "cancelled" | "cancel";
 
 /** Payment session returned by POST /orders/checkout and POST /payments/checkout. */
 export interface PaymentCheckoutInfo {
@@ -971,6 +980,7 @@ export interface PaymentOrderInfo {
   order_number: string;
   status: string;
   payment_status: string;
+  payment_method_code?: string;
   total: number;
   currency: string;
   customer_name: string;
@@ -1003,6 +1013,48 @@ export interface PaymentRecord {
   updated_at: string;
   order: PaymentOrderInfo | null;
   user_info?: PaymentUserInfo | null;
+}
+
+export interface AdminPaymentListParams {
+  page?: number;
+  limit?: number;
+  search?: string;
+  status?: PaymentStatus | "";
+  payment_method?: string;
+  from_date?: string;
+  to_date?: string;
+  sort_by?: string;
+  sort_dir?: "asc" | "desc";
+}
+
+/** Aggregate block returned alongside the payment list (`data.summary`). */
+export interface PaymentAggregateSummary {
+  total_income?: number;
+  totalIncome?: number;
+  income?: number;
+  total_received?: number;
+  totalReceived?: number;
+  received?: number;
+  paid_amount?: number;
+  account_receivable?: number;
+  accountReceivable?: number;
+  receivable?: number;
+  pending_amount?: number;
+  failed_amount?: number;
+  cancelled_amount?: number;
+  total_payments?: number;
+  success_count?: number;
+  pending_count?: number;
+  failed_count?: number;
+  cancelled_count?: number;
+  currency?: string;
+  [key: string]: unknown;
+}
+
+export interface PaginatedPaymentsData {
+  payments: PaymentRecord[];
+  pagination: PaginationMeta;
+  summary?: PaymentAggregateSummary | null;
 }
 
 /* ---------------- Coupons ---------------- */

@@ -38,7 +38,6 @@ export function VirtualTryOnPanel({
   sourceImageUrl,
   productType,
   categoryId,
-  currentThumbnailUrl,
   onApplyGeneratedThumbnail,
 }: VirtualTryOnPanelProps) {
   const [modelPreference, setModelPreference] = useState<TryOnModelPreference>("any");

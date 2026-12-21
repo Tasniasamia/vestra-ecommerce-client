@@ -83,6 +83,7 @@ export const API_ENDPOINTS = {
   payments: {
     checkout: "/payments/checkout",
     list: "/payments",
+    listAdmin: "/payments/admin",
     listUser: "/payments/user",
     verifySession: "/payments/verify-session",
     verifySslCommerz: "/payments/verify-sslcommerz",

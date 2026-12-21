@@ -1,69 +1,86 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import { Plus, Save, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { authLabelClass, getAuthInputClass } from "@/components/auth/AuthShell";
 import { ImageUploader } from "@/components/media/ImageUploader";
 import { useSiteSettings, useUpdateSiteSettings } from "@/hooks/api/use-payment-settings";
 import { getApiErrorMessage } from "@/lib/api/client";
-import type { MediaRecord, SocialMediaLink } from "@/lib/api/types";
+import type { MediaRecord, SiteSettingsRecord, SocialMediaLink } from "@/lib/api/types";
+
+const EMPTY_FORM = {
+  site_name: "",
+  site_email: "",
+  site_phone: "",
+  site_logo: "",
+  site_address: "",
+  site_description: "",
+  site_footer: "",
+  client_side_url: "",
+  server_side_url: "",
+  sslCommerze_store_id: "",
+  sslCommerze_store_password: "",
+  sslCommerze_success_url: "",
+  sslCommerze_failed_url: "",
+  sslCommerze_cancel_url: "",
+  stripe_publishable_key: "",
+  stripe_secret_key: "",
+  stripe_success_url: "",
+  stripe_failed_url: "",
+  stripe_cancel_url: "",
+  stripe_webhook_secret: "",
+};
+
+type SettingsForm = typeof EMPTY_FORM;
+
+function settingsToForm(settings?: SiteSettingsRecord | null): SettingsForm {
+  if (!settings) return EMPTY_FORM;
+  return {
+    site_name: settings.site_name ?? "",
+    site_email: settings.site_email ?? "",
+    site_phone: settings.site_phone ?? "",
+    site_logo: settings.site_logo ?? "",
+    site_address: settings.site_address ?? "",
+    site_description: settings.site_description ?? "",
+    site_footer: settings.site_footer ?? "",
+    client_side_url: settings.client_side_url ?? "",
+    server_side_url: settings.server_side_url ?? "",
+    sslCommerze_store_id: settings.sslCommerze_store_id ?? "",
+    sslCommerze_store_password: settings.sslCommerze_store_password ?? "",
+    sslCommerze_success_url: settings.sslCommerze_success_url ?? "",
+    sslCommerze_failed_url: settings.sslCommerze_failed_url ?? "",
+    sslCommerze_cancel_url: settings.sslCommerze_cancel_url ?? "",
+    stripe_publishable_key: settings.stripe_publishable_key ?? "",
+    stripe_secret_key: settings.stripe_secret_key ?? "",
+    stripe_success_url: settings.stripe_success_url ?? "",
+    stripe_failed_url: settings.stripe_failed_url ?? "",
+    stripe_cancel_url: settings.stripe_cancel_url ?? "",
+    stripe_webhook_secret: settings.stripe_webhook_secret ?? "",
+  };
+}
 
 export default function AdminSiteSettingsPage() {
   const { data: settings, isLoading } = useSiteSettings(true);
   const updateSettings = useUpdateSiteSettings();
 
   const [logoMedia, setLogoMedia] = useState<MediaRecord | null>(null);
-  const [form, setForm] = useState({
-    site_name: "",
-    site_email: "",
-    site_phone: "",
-    site_logo: "",
-    site_address: "",
-    site_description: "",
-    site_footer: "",
-    client_side_url: "",
-    server_side_url: "",
-    sslCommerze_store_id: "",
-    sslCommerze_store_password: "",
-    sslCommerze_success_url: "",
-    sslCommerze_failed_url: "",
-    sslCommerze_cancel_url: "",
-    stripe_publishable_key: "",
-    stripe_secret_key: "",
-    stripe_success_url: "",
-    stripe_failed_url: "",
-    stripe_cancel_url: "",
-    stripe_webhook_secret: "",
-  });
-  const [socials, setSocials] = useState<SocialMediaLink[]>([]);
+  // Edits are stored as overrides on top of the loaded settings so the form fills in
+  // as soon as the request resolves without syncing state inside an effect.
+  const [draft, setDraft] = useState<Partial<SettingsForm>>({});
+  const [socialsDraft, setSocialsDraft] = useState<SocialMediaLink[] | null>(null);
 
-  useEffect(() => {
-    if (!settings) return;
-    setForm({
-      site_name: settings.site_name ?? "",
-      site_email: settings.site_email ?? "",
-      site_phone: settings.site_phone ?? "",
-      site_logo: settings.site_logo ?? "",
-      site_address: settings.site_address ?? "",
-      site_description: settings.site_description ?? "",
-      site_footer: settings.site_footer ?? "",
-      client_side_url: settings.client_side_url ?? "",
-      server_side_url: settings.server_side_url ?? "",
-      sslCommerze_store_id: settings.sslCommerze_store_id ?? "",
-      sslCommerze_store_password: settings.sslCommerze_store_password ?? "",
-      sslCommerze_success_url: settings.sslCommerze_success_url ?? "",
-      sslCommerze_failed_url: settings.sslCommerze_failed_url ?? "",
-      sslCommerze_cancel_url: settings.sslCommerze_cancel_url ?? "",
-      stripe_publishable_key: settings.stripe_publishable_key ?? "",
-      stripe_secret_key: settings.stripe_secret_key ?? "",
-      stripe_success_url: settings.stripe_success_url ?? "",
-      stripe_failed_url: settings.stripe_failed_url ?? "",
-      stripe_cancel_url: settings.stripe_cancel_url ?? "",
-      stripe_webhook_secret: settings.stripe_webhook_secret ?? "",
-    });
-    setSocials(settings.social_media_link ?? []);
-  }, [settings]);
+  const serverForm = useMemo(() => settingsToForm(settings), [settings]);
+  const form: SettingsForm = { ...serverForm, ...draft };
+  const socials = socialsDraft ?? settings?.social_media_link ?? [];
+
+  const updateField = <K extends keyof SettingsForm>(key: K, value: SettingsForm[K]) => {
+    setDraft((prev) => ({ ...prev, [key]: value }));
+  };
+
+  const setSocials = (updater: (prev: SocialMediaLink[]) => SocialMediaLink[]) => {
+    setSocialsDraft((prev) => updater(prev ?? settings?.social_media_link ?? []));
+  };
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -76,7 +93,11 @@ export default function AdminSiteSettingsPage() {
         social_media_link: cleanedSocials,
       },
       {
-        onSuccess: () => toast.success("Site settings saved successfully."),
+        onSuccess: () => {
+          setDraft({});
+          setSocialsDraft(null);
+          toast.success("Site settings saved successfully.");
+        },
         onError: (err) => toast.error(getApiErrorMessage(err)),
       },
     );
@@ -119,12 +140,12 @@ export default function AdminSiteSettingsPage() {
               size="sm"
               onUploadSuccess={(m) => {
                 setLogoMedia(m);
-                setForm((p) => ({ ...p, site_logo: m.secure_url }));
+                updateField("site_logo", m.secure_url);
                 toast.success("Site logo uploaded.");
               }}
               onRemove={() => {
                 setLogoMedia(null);
-                setForm((p) => ({ ...p, site_logo: "" }));
+                updateField("site_logo", "");
               }}
             />
           </div>
@@ -135,7 +156,7 @@ export default function AdminSiteSettingsPage() {
               <input
                 type="text"
                 value={form.site_name}
-                onChange={(e) => setForm((p) => ({ ...p, site_name: e.target.value }))}
+                onChange={(e) => updateField("site_name", e.target.value)}
                 className={getAuthInputClass()}
               />
             </div>
@@ -144,7 +165,7 @@ export default function AdminSiteSettingsPage() {
               <input
                 type="email"
                 value={form.site_email}
-                onChange={(e) => setForm((p) => ({ ...p, site_email: e.target.value }))}
+                onChange={(e) => updateField("site_email", e.target.value)}
                 className={getAuthInputClass()}
               />
             </div>
@@ -153,7 +174,7 @@ export default function AdminSiteSettingsPage() {
               <input
                 type="text"
                 value={form.site_phone}
-                onChange={(e) => setForm((p) => ({ ...p, site_phone: e.target.value }))}
+                onChange={(e) => updateField("site_phone", e.target.value)}
                 className={getAuthInputClass()}
               />
             </div>
@@ -162,7 +183,7 @@ export default function AdminSiteSettingsPage() {
               <input
                 type="text"
                 value={form.site_address}
-                onChange={(e) => setForm((p) => ({ ...p, site_address: e.target.value }))}
+                onChange={(e) => updateField("site_address", e.target.value)}
                 className={getAuthInputClass()}
               />
             </div>
@@ -171,7 +192,7 @@ export default function AdminSiteSettingsPage() {
               <input
                 type="url"
                 value={form.client_side_url}
-                onChange={(e) => setForm((p) => ({ ...p, client_side_url: e.target.value }))}
+                onChange={(e) => updateField("client_side_url", e.target.value)}
                 placeholder="http://localhost:3000"
                 className={getAuthInputClass()}
               />
@@ -181,7 +202,7 @@ export default function AdminSiteSettingsPage() {
               <input
                 type="url"
                 value={form.server_side_url}
-                onChange={(e) => setForm((p) => ({ ...p, server_side_url: e.target.value }))}
+                onChange={(e) => updateField("server_side_url", e.target.value)}
                 placeholder="http://localhost:5000"
                 className={getAuthInputClass()}
               />
@@ -191,7 +212,7 @@ export default function AdminSiteSettingsPage() {
               <textarea
                 rows={2}
                 value={form.site_description}
-                onChange={(e) => setForm((p) => ({ ...p, site_description: e.target.value }))}
+                onChange={(e) => updateField("site_description", e.target.value)}
                 className={getAuthInputClass()}
               />
             </div>
@@ -200,7 +221,7 @@ export default function AdminSiteSettingsPage() {
               <input
                 type="text"
                 value={form.site_footer}
-                onChange={(e) => setForm((p) => ({ ...p, site_footer: e.target.value }))}
+                onChange={(e) => updateField("site_footer", e.target.value)}
                 className={getAuthInputClass()}
               />
             </div>
@@ -251,6 +272,7 @@ export default function AdminSiteSettingsPage() {
               />
               <button
                 type="button"
+                aria-label="Remove social link"
                 onClick={() => setSocials((p) => p.filter((_, i) => i !== idx))}
                 className="inline-flex h-[42px] w-[42px] cursor-pointer items-center justify-center rounded-md border border-red-200 bg-red-50 text-red-600 hover:bg-red-100"
               >
@@ -271,7 +293,7 @@ export default function AdminSiteSettingsPage() {
               <input
                 type="text"
                 value={form.sslCommerze_store_id}
-                onChange={(e) => setForm((p) => ({ ...p, sslCommerze_store_id: e.target.value }))}
+                onChange={(e) => updateField("sslCommerze_store_id", e.target.value)}
                 className={getAuthInputClass()}
               />
             </div>
@@ -280,9 +302,7 @@ export default function AdminSiteSettingsPage() {
               <input
                 type="password"
                 value={form.sslCommerze_store_password}
-                onChange={(e) =>
-                  setForm((p) => ({ ...p, sslCommerze_store_password: e.target.value }))
-                }
+                onChange={(e) => updateField("sslCommerze_store_password", e.target.value)}
                 className={getAuthInputClass()}
               />
             </div>
@@ -291,7 +311,7 @@ export default function AdminSiteSettingsPage() {
               <input
                 type="url"
                 value={form.sslCommerze_success_url}
-                onChange={(e) => setForm((p) => ({ ...p, sslCommerze_success_url: e.target.value }))}
+                onChange={(e) => updateField("sslCommerze_success_url", e.target.value)}
                 className={getAuthInputClass()}
               />
             </div>
@@ -300,7 +320,7 @@ export default function AdminSiteSettingsPage() {
               <input
                 type="url"
                 value={form.sslCommerze_failed_url}
-                onChange={(e) => setForm((p) => ({ ...p, sslCommerze_failed_url: e.target.value }))}
+                onChange={(e) => updateField("sslCommerze_failed_url", e.target.value)}
                 className={getAuthInputClass()}
               />
             </div>
@@ -309,7 +329,7 @@ export default function AdminSiteSettingsPage() {
               <input
                 type="url"
                 value={form.sslCommerze_cancel_url}
-                onChange={(e) => setForm((p) => ({ ...p, sslCommerze_cancel_url: e.target.value }))}
+                onChange={(e) => updateField("sslCommerze_cancel_url", e.target.value)}
                 className={getAuthInputClass()}
               />
             </div>
@@ -324,7 +344,7 @@ export default function AdminSiteSettingsPage() {
               <input
                 type="text"
                 value={form.stripe_publishable_key}
-                onChange={(e) => setForm((p) => ({ ...p, stripe_publishable_key: e.target.value }))}
+                onChange={(e) => updateField("stripe_publishable_key", e.target.value)}
                 className={getAuthInputClass()}
               />
             </div>
@@ -333,7 +353,7 @@ export default function AdminSiteSettingsPage() {
               <input
                 type="password"
                 value={form.stripe_secret_key}
-                onChange={(e) => setForm((p) => ({ ...p, stripe_secret_key: e.target.value }))}
+                onChange={(e) => updateField("stripe_secret_key", e.target.value)}
                 className={getAuthInputClass()}
               />
             </div>
@@ -342,7 +362,7 @@ export default function AdminSiteSettingsPage() {
               <input
                 type="password"
                 value={form.stripe_webhook_secret}
-                onChange={(e) => setForm((p) => ({ ...p, stripe_webhook_secret: e.target.value }))}
+                onChange={(e) => updateField("stripe_webhook_secret", e.target.value)}
                 className={getAuthInputClass()}
               />
             </div>
@@ -351,7 +371,16 @@ export default function AdminSiteSettingsPage() {
               <input
                 type="url"
                 value={form.stripe_success_url}
-                onChange={(e) => setForm((p) => ({ ...p, stripe_success_url: e.target.value }))}
+                onChange={(e) => updateField("stripe_success_url", e.target.value)}
+                className={getAuthInputClass()}
+              />
+            </div>
+            <div>
+              <label className={authLabelClass}>Failed URL</label>
+              <input
+                type="url"
+                value={form.stripe_failed_url}
+                onChange={(e) => updateField("stripe_failed_url", e.target.value)}
                 className={getAuthInputClass()}
               />
             </div>
@@ -360,7 +389,7 @@ export default function AdminSiteSettingsPage() {
               <input
                 type="url"
                 value={form.stripe_cancel_url}
-                onChange={(e) => setForm((p) => ({ ...p, stripe_cancel_url: e.target.value }))}
+                onChange={(e) => updateField("stripe_cancel_url", e.target.value)}
                 className={getAuthInputClass()}
               />
             </div>

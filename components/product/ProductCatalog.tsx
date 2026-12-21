@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import SectionHeader from "@/components/ui/SectionHeader";
@@ -73,12 +73,43 @@ export default function ProductCatalog() {
   const [sort, setSort] = useState<SortKey>("best");
   const [inStockOnly, setInStockOnly] = useState(false);
   const [newOnly, setNewOnly] = useState(false);
-  const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
+  const [selectedCategoriesState, setSelectedCategoriesState] = useState<{
+    source: string;
+    values: string[];
+  }>({ source: urlCategory, values: [] });
   const [selectedRatings, setSelectedRatings] = useState<number[]>([]);
   const [minPrice, setMinPrice] = useState(listQuery.min_price ?? PRICE_MIN);
   const [maxPrice, setMaxPrice] = useState(listQuery.max_price ?? Math.max(PRICE_MAX, 500));
-  const [query, setQuery] = useState(urlSearch || urlType);
-  const [page, setPage] = useState(listQuery.page);
+  // Local search input state, tagged with the URL type it was seeded from so a new
+  // `?type=` in the URL replaces it without an effect.
+  const [queryState, setQueryState] = useState({ type: urlType, value: urlSearch || urlType });
+  const setQuery = (value: string) => setQueryState({ type: urlType, value });
+  // Page is tagged with the URL filter combination; changing URL filters starts at page 1.
+  const filterKey = `${urlCategory}|${urlType}|${urlSearch}`;
+  const [pageState, setPageState] = useState({ key: filterKey, page: listQuery.page });
+  const page = pageState.key === filterKey ? pageState.page : 1;
+  const setPage = (next: number) => setPageState({ key: filterKey, page: next });
+
+  const resolvedUrlCategory = useMemo(() => {
+    if (!urlCategory) return "";
+    const match = dbCategories.find(
+      (c) => c.slug.toLowerCase() === urlCategory.toLowerCase(),
+    );
+    return match ? localize(match.name) || match.slug : urlCategory;
+  }, [urlCategory, dbCategories, localize]);
+
+  const selectedCategories = useMemo(
+    () =>
+      selectedCategoriesState.source === urlCategory
+        ? selectedCategoriesState.values
+        : resolvedUrlCategory
+          ? [resolvedUrlCategory]
+          : [],
+    [selectedCategoriesState, urlCategory, resolvedUrlCategory],
+  );
+
+  const query =
+    queryState.type === urlType ? queryState.value : urlType || urlSearch;
 
   // Map UI sort → backend query-builder sort (server-side where possible)
   const apiSort =
@@ -108,26 +139,6 @@ export default function ProductCatalog() {
   });
 
   const { data: dbProductsData } = useProducts(productFilters, false);
-
-  // Sync ?category=<slug> from URL into selectedCategories when categories load
-  useEffect(() => {
-    if (!urlCategory) return;
-    const match = dbCategories.find(
-      (c) => c.slug.toLowerCase() === urlCategory.toLowerCase(),
-    );
-    const label = match ? localize(match.name) || match.slug : urlCategory;
-    if (label) {
-      setSelectedCategories([label]);
-      setPage(1);
-    }
-  }, [urlCategory, dbCategories, localize]);
-
-  useEffect(() => {
-    if (urlType) {
-      setQuery(urlType);
-      setPage(1);
-    }
-  }, [urlType]);
 
   // Live items from NeonDB ONLY
   const items: CatalogItem[] = useMemo(() => {
@@ -186,9 +197,20 @@ export default function ProductCatalog() {
 
   const toggleCategory = (cat: string) => {
     setPage(1);
-    setSelectedCategories((prev) =>
-      prev.includes(cat) ? prev.filter((c) => c !== cat) : [...prev, cat],
-    );
+    setSelectedCategoriesState((prev) => {
+      const current =
+        prev.source === urlCategory
+          ? prev.values
+          : resolvedUrlCategory
+            ? [resolvedUrlCategory]
+            : [];
+      return {
+        source: urlCategory,
+        values: current.includes(cat)
+          ? current.filter((c) => c !== cat)
+          : [...current, cat],
+      };
+    });
   };
 
   const toggleRating = (r: number) => {
@@ -202,12 +224,13 @@ export default function ProductCatalog() {
     setSort("best");
     setInStockOnly(false);
     setNewOnly(false);
-    setSelectedCategories([]);
+    setSelectedCategoriesState({ source: "", values: [] });
     setSelectedRatings([]);
     setMinPrice(PRICE_MIN);
     setMaxPrice(dynamicMaxPrice);
     setQuery("");
     setPage(1);
+    update({ category: undefined, type: undefined, search: undefined });
   };
 
   const hasFilters =
@@ -217,7 +240,8 @@ export default function ProductCatalog() {
     selectedRatings.length > 0 ||
     minPrice > PRICE_MIN ||
     maxPrice < dynamicMaxPrice ||
-    query.trim().length > 0;
+    query.trim().length > 0 ||
+    Boolean(urlCategory || urlType || urlSearch);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();

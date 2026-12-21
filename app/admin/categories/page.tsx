@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
-import { Pencil, Plus, Search, Trash2, X } from "lucide-react";
+import { Suspense, useState, type FormEvent } from "react";
+import { Loader2, Pencil, Plus, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { authLabelClass, getAuthInputClass } from "@/components/auth/AuthShell";
 import { LocalizedInput } from "@/components/form/LocalizedInput";
@@ -30,7 +30,7 @@ function slugify(input: string) {
     .replace(/^-+|-+$/g, "");
 }
 
-export default function AdminCategoriesPage() {
+function AdminCategoriesContent() {
   const { localize } = usePreferences();
   const { data: activeLanguages = [] } = useLanguages(true);
   const { listQuery } = useUrlParams();
@@ -133,7 +133,7 @@ export default function AdminCategoriesPage() {
     }
   };
 
-  const busy = createCategory.isPending || updateCategory.isPending;
+  const busy = createCategory.isPending || updateCategory.isPending || saving;
 
   return (
     <div className="space-y-6">
@@ -373,5 +373,21 @@ export default function AdminCategoriesPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+function AdminCategoriesFallback() {
+  return (
+    <div className="flex min-h-[40vh] items-center justify-center">
+      <Loader2 className="size-5 animate-spin text-muted" />
+    </div>
+  );
+}
+
+export default function AdminCategoriesPage() {
+  return (
+    <Suspense fallback={<AdminCategoriesFallback />}>
+      <AdminCategoriesContent />
+    </Suspense>
   );
 }

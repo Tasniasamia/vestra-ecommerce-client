@@ -11,6 +11,7 @@ import {
   ShoppingBag,
   Store,
   User as UserIcon,
+  Wallet,
 } from "lucide-react";
 import { useLogout, useMe } from "@/hooks/api/use-auth";
 import { cn } from "@/lib/utils";
@@ -25,6 +26,7 @@ interface NavItemConfig {
 const USER_NAV: NavItemConfig[] = [
   { label: "Dashboard", href: "/user", icon: LayoutDashboard, exact: true },
   { label: "My Orders", href: "/user/orders", icon: Package },
+  { label: "Payments", href: "/user/payment", icon: Wallet },
   { label: "Profile", href: "/user/profile", icon: UserIcon },
   { label: "Collections", href: "/product", icon: ShoppingBag },
   { label: "Help Info", href: "/faq", icon: HelpCircle },

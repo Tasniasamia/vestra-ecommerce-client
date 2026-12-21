@@ -7,12 +7,89 @@ import type {
 
 export type PaymentOutcomeStatus = "success" | "failed" | "cancelled" | "pending";
 
+export type OrderLifecycleStatus = "placed" | "shipped" | "delivered" | "cancelled";
+
 /** Normalise backend payment / order payment status values into a small UI-friendly set. */
 export function normalizePaymentStatus(value?: string | null): PaymentOutcomeStatus {
   const v = String(value ?? "").toLowerCase().trim();
   if (v === "success" || v === "paid" || v === "completed") return "success";
-  if (v === "cancelled" || v === "canceled") return "cancelled";
+  if (v === "cancelled" || v === "canceled" || v === "cancel") return "cancelled";
   if (v === "failed") return "failed";
+  return "pending";
+}
+
+/**
+ * Normalise order lifecycle statuses. New orders use `placed → shipped → delivered`
+ * (or `cancelled`); legacy values (`pending`, `awaiting_payment`, `paid`, `completed`,
+ * `failed`) are mapped onto the same lifecycle so old records keep rendering cleanly.
+ */
+export function normalizeOrderStatus(value?: string | null): OrderLifecycleStatus {
+  const v = String(value ?? "").toLowerCase().trim();
+  if (v === "cancelled" || v === "canceled" || v === "cancel" || v === "failed") {
+    return "cancelled";
+  }
+  if (v === "delivered" || v === "completed") return "delivered";
+  if (v === "shipped" || v === "out_for_delivery") return "shipped";
+  return "placed";
+}
+
+export function isCodOrder(order: {
+  payment_method_code?: string | null;
+  payment_method?: string | null;
+  transaction_id?: string | null;
+}): boolean {
+  const method = String(order.payment_method_code ?? order.payment_method ?? "")
+    .toLowerCase()
+    .trim();
+  if (method === "cod" || method === "cash_on_delivery" || method === "cash-on-delivery") {
+    return true;
+  }
+  return Boolean(order.transaction_id && String(order.transaction_id).toUpperCase().startsWith("COD-"));
+}
+
+/**
+ * Effective payment status for an order.
+ * Cash on Delivery stays unpaid (`pending`) until the order is delivered; only then
+ * does the payment become `success`.
+ */
+export function effectivePaymentStatus(order: {
+  payment_status?: string | null;
+  status?: string | null;
+  payment_method_code?: string | null;
+  payment_method?: string | null;
+  transaction_id?: string | null;
+}): PaymentOutcomeStatus {
+  const raw = normalizePaymentStatus(order.payment_status);
+  if (!isCodOrder(order)) return raw;
+
+  const orderStatus = normalizeOrderStatus(order.status);
+  if (orderStatus === "delivered") return "success";
+  if (raw === "failed" || raw === "cancelled") return raw;
+  if (orderStatus === "cancelled") return "cancelled";
+  return "pending";
+}
+
+/** Effective payment status for a payment record (uses the linked order for COD). */
+export function effectivePaymentStatusForPayment(payment: {
+  status?: string | null;
+  payment_method?: string | null;
+  order?: {
+    status?: string | null;
+    payment_method_code?: string | null;
+  } | null;
+}): PaymentOutcomeStatus {
+  const raw = normalizePaymentStatus(payment.status);
+  const method = String(payment.payment_method ?? payment.order?.payment_method_code ?? "")
+    .toLowerCase()
+    .trim();
+  if (method !== "cod" && method !== "cash_on_delivery" && method !== "cash-on-delivery") {
+    return raw;
+  }
+
+  const orderStatus = normalizeOrderStatus(payment.order?.status);
+  if (orderStatus === "delivered") return "success";
+  if (raw === "failed" || raw === "cancelled") return raw;
+  if (orderStatus === "cancelled") return "cancelled";
   return "pending";
 }
 
@@ -34,28 +111,16 @@ export function paymentMethodLabel(code?: string | null): string {
 }
 
 export function orderStatusLabel(status?: string | null): string {
-  const value = String(status ?? "").toLowerCase().trim();
-  switch (value) {
-    case "":
-      return "Unknown";
-    case "awaiting_payment":
-      return "Awaiting payment";
-    case "pending":
-      return "Pending";
-    case "paid":
-      return "Paid";
-    case "failed":
-      return "Payment failed";
-    case "cancelled":
-      return "Cancelled";
+  const normalized = normalizeOrderStatus(status);
+  switch (normalized) {
     case "shipped":
       return "Shipped";
-    case "completed":
-      return "Completed";
+    case "delivered":
+      return "Delivered";
+    case "cancelled":
+      return "Cancelled";
     default:
-      return value
-        .replace(/[_-]+/g, " ")
-        .replace(/\b\w/g, (char) => char.toUpperCase());
+      return "Placed";
   }
 }
 
@@ -64,11 +129,11 @@ export function paymentStatusLabel(status?: string | null): string {
     case "success":
       return "Paid";
     case "failed":
-      return "Payment failed";
+      return "Failed";
     case "cancelled":
-      return "Payment cancelled";
+      return "Cancelled";
     default:
-      return "Payment pending";
+      return "Unpaid";
   }
 }
 
@@ -103,36 +168,35 @@ export function formatDate(iso?: string | null): string {
 export function isOrderPayable(order: {
   status?: string | null;
   payment_status?: string | null;
+  payment_method_code?: string | null;
+  payment_method?: string | null;
+  transaction_id?: string | null;
 }): boolean {
-  if (normalizePaymentStatus(order.payment_status) === "success") return false;
-  const status = String(order.status ?? "").toLowerCase().trim();
-  return status === "awaiting_payment" || status === "pending" || status === "failed";
+  if (isCodOrder(order)) return false;
+  const rawStatus = String(order.status ?? "").toLowerCase().trim();
+  if (rawStatus === "failed") return true;
+  if (normalizeOrderStatus(order.status) !== "placed") return false;
+  const paymentStatus = normalizePaymentStatus(order.payment_status);
+  return paymentStatus !== "success" && paymentStatus !== "cancelled";
 }
 
 /* ---------------- My Orders filters ---------------- */
 
-export type OrderFilterKey = "all" | "pending" | "paid" | "shipped" | "completed" | "cancelled";
+export type OrderFilterKey = "all" | OrderLifecycleStatus;
 
 export const ORDER_FILTERS: { key: OrderFilterKey; label: string }[] = [
   { key: "all", label: "All" },
-  { key: "pending", label: "Unpaid" },
-  { key: "paid", label: "Paid" },
+  { key: "placed", label: "Placed" },
   { key: "shipped", label: "Shipped" },
-  { key: "completed", label: "Completed" },
+  { key: "delivered", label: "Delivered" },
   { key: "cancelled", label: "Cancelled" },
 ];
 
 /** Bucket an order into one of the dashboard filter groups. */
 export function orderGroupKey(order: {
   status?: string | null;
-  payment_status?: string | null;
 }): Exclude<OrderFilterKey, "all"> {
-  const status = String(order.status ?? "").toLowerCase().trim();
-  if (status === "cancelled") return "cancelled";
-  if (status === "completed") return "completed";
-  if (status === "shipped") return "shipped";
-  if (status === "paid") return "paid";
-  return "pending";
+  return normalizeOrderStatus(order.status);
 }
 
 /* ---------------- Payment summaries ---------------- */
@@ -152,34 +216,44 @@ export interface PaymentSummary {
 }
 
 export function paymentSummaryFromPayment(payment: PaymentRecord): PaymentSummary {
+  const status = effectivePaymentStatusForPayment(payment);
+  const orderPaymentStatus = payment.order
+    ? effectivePaymentStatus({
+        payment_status: payment.order.payment_status,
+        status: payment.order.status,
+        payment_method_code: payment.order.payment_method_code ?? payment.payment_method,
+        transaction_id: payment.transaction_id,
+      })
+    : null;
   return {
     orderNumber: payment.order?.order_number ?? null,
     orderId: payment.order?.id ?? payment.order_id ?? null,
     orderStatus: payment.order?.status ?? null,
-    orderPaymentStatus: payment.order?.payment_status ?? null,
+    orderPaymentStatus,
     amount: payment.amount,
     currency: payment.currency,
     method: payment.payment_method,
     transactionId: payment.transaction_id,
     paidAt: payment.paid_at,
     createdAt: payment.created_at,
-    status: normalizePaymentStatus(payment.status),
+    status,
   };
 }
 
 export function paymentSummaryFromOrder(order: OrderRecord): PaymentSummary {
+  const status = effectivePaymentStatus(order);
   return {
     orderNumber: order.order_number,
     orderId: order.id,
     orderStatus: order.status,
-    orderPaymentStatus: order.payment_status,
+    orderPaymentStatus: status,
     amount: order.total,
     currency: order.currency,
     method: order.payment_method_code,
     transactionId: order.transaction_id,
     paidAt: order.paid_at,
     createdAt: order.created_at,
-    status: normalizePaymentStatus(order.payment_status),
+    status,
   };
 }
 

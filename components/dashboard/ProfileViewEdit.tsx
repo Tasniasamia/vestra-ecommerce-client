@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { Pencil, ShieldCheck, User as UserIcon } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -18,6 +18,7 @@ import { ImageUploader, type DeferredImageValue } from "@/components/media/Image
 import { useMe, useUpdateMe, useUpdatePassword } from "@/hooks/api/use-auth";
 import { deleteMediaFile, uploadMediaFile } from "@/hooks/api/use-media";
 import { getApiErrorMessage } from "@/lib/api/client";
+import type { SafeUser } from "@/lib/api/types";
 import { isPendingImage, revokePendingImage } from "@/lib/media/deferred";
 import {
   getPasswordChecks,
@@ -42,6 +43,32 @@ const profileEditSchema = z.object({
 type ProfileField = "full_name" | "phone" | "address" | "city" | "state" | "zip_code" | "country";
 type PasswordField = "old_password" | "new_password" | "confirm_password";
 
+const EMPTY_PROFILE_FORM = {
+  full_name: "",
+  phone: "",
+  address: "",
+  city: "",
+  state: "",
+  zip_code: "",
+  country: "",
+};
+
+function profileFormFromUser(user: SafeUser) {
+  return {
+    full_name: user.full_name ?? "",
+    phone: user.phone ?? "",
+    address: user.address ?? "",
+    city: user.city ?? "",
+    state: user.state ?? "",
+    zip_code: user.zip_code ?? "",
+    country: user.country ?? "",
+  };
+}
+
+function avatarFromUser(user: SafeUser): DeferredImageValue {
+  return user.avatar_url ? { id: 0, url: user.avatar_url } : null;
+}
+
 function ReadOnlyField({ label, value }: { label: string; value?: string | null }) {
   return (
     <div>
@@ -65,15 +92,7 @@ export function ProfileViewEdit() {
   const [isEditing, setIsEditing] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
 
-  const [formValues, setFormValues] = useState({
-    full_name: "",
-    phone: "",
-    address: "",
-    city: "",
-    state: "",
-    zip_code: "",
-    country: "",
-  });
+  const [formValues, setFormValues] = useState(EMPTY_PROFILE_FORM);
   const [deferredAvatar, setDeferredAvatar] = useState<DeferredImageValue>(null);
   const [profileTouched, setProfileTouched] = useState<Partial<Record<ProfileField, boolean>>>({});
   const [profileSubmitted, setProfileSubmitted] = useState(false);
@@ -86,21 +105,6 @@ export function ProfileViewEdit() {
   });
   const [pwdTouched, setPwdTouched] = useState<Partial<Record<PasswordField, boolean>>>({});
   const [pwdSubmitted, setPwdSubmitted] = useState(false);
-
-  // Sync user data into edit state when loaded
-  useEffect(() => {
-    if (!user) return;
-    setFormValues({
-      full_name: user.full_name ?? "",
-      phone: user.phone ?? "",
-      address: user.address ?? "",
-      city: user.city ?? "",
-      state: user.state ?? "",
-      zip_code: user.zip_code ?? "",
-      country: user.country ?? "",
-    });
-    setDeferredAvatar(user.avatar_url ? { id: 0, url: user.avatar_url } : null);
-  }, [user]);
 
   const parsedProfile = profileEditSchema.safeParse(formValues);
   const profileErrors: FieldErrors<ProfileField> = parsedProfile.success
@@ -122,6 +126,11 @@ export function ProfileViewEdit() {
     pwdValues.new_password === pwdValues.confirm_password;
 
   const handleStartEdit = () => {
+    // Seed the edit form from the latest server user each time editing starts.
+    if (user) {
+      setFormValues(profileFormFromUser(user));
+      setDeferredAvatar(avatarFromUser(user));
+    }
     setProfileSubmitted(false);
     setProfileTouched({});
     setIsEditing(true);
@@ -129,18 +138,10 @@ export function ProfileViewEdit() {
 
   const handleCancelEdit = () => {
     revokePendingImage(deferredAvatar);
-    if (user) {
-      setFormValues({
-        full_name: user.full_name ?? "",
-        phone: user.phone ?? "",
-        address: user.address ?? "",
-        city: user.city ?? "",
-        state: user.state ?? "",
-        zip_code: user.zip_code ?? "",
-        country: user.country ?? "",
-      });
-      setDeferredAvatar(user.avatar_url ? { id: 0, url: user.avatar_url } : null);
-    }
+    setFormValues(user ? profileFormFromUser(user) : EMPTY_PROFILE_FORM);
+    setDeferredAvatar(user ? avatarFromUser(user) : null);
+    setProfileSubmitted(false);
+    setProfileTouched({});
     setIsEditing(false);
   };
 

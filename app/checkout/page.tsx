@@ -163,11 +163,13 @@ export default function CheckoutPage() {
         const orderNumber = order?.order_number;
         const redirect = payment?.redirect_url;
 
-        // Cash on Delivery is confirmed immediately by the backend.
+        // Cash on Delivery: the order is placed and payment stays unpaid until delivery.
+        // The success page shows an "Order has been placed" popup without claiming payment.
         if (payment?.mode === "cod" || order?.payment_method_code === "cod") {
-          toast.success(res.message || "Order placed successfully.");
           router.push(
-            `/payment/success?order=${encodeURIComponent(orderNumber ?? "")}&method=cod`,
+            orderNumber
+              ? `/payment/success?order=${encodeURIComponent(orderNumber)}&method=cod`
+              : "/user/orders",
           );
           return;
         }

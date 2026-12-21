@@ -10,14 +10,17 @@ import {
   Package,
   RefreshCw,
 } from "lucide-react";
+import { Pagination } from "@/components/common/Pagination";
 import { usePreferences } from "@/components/providers/PreferencesProvider";
 import { useMyOrders } from "@/hooks/api/use-orders";
 import { getApiErrorMessage } from "@/lib/api/client";
 import type { OrderRecord } from "@/lib/api/types";
 import {
   ORDER_FILTERS,
+  effectivePaymentStatus,
   formatDateTime,
-  normalizePaymentStatus,
+  isCodOrder,
+  normalizeOrderStatus,
   orderGroupKey,
   paymentMethodLabel,
   type OrderFilterKey,
@@ -30,24 +33,29 @@ const subscribeToClient = () => () => {};
 const getClientSnapshot = () => true;
 const getServerSnapshot = () => false;
 
-function showPaymentBadge(order: OrderRecord): boolean {
-  const pay = normalizePaymentStatus(order.payment_status);
-  if (order.status === "paid") return false;
-  if (pay === "success") return order.status === "shipped" || order.status === "completed";
-  if (pay === "failed" || pay === "cancelled") return order.status !== pay;
-  return false;
-}
-
 function orderHint(order: OrderRecord): string | null {
-  const pay = normalizePaymentStatus(order.payment_status);
-  if (order.status === "failed" || pay === "failed") {
-    return "Payment failed for this order. No payment was taken — place a new order to try again.";
-  }
-  if (order.status === "cancelled" || pay === "cancelled") {
+  const status = normalizeOrderStatus(order.status);
+  const pay = effectivePaymentStatus(order);
+  const cod = isCodOrder(order);
+
+  if (status === "cancelled") {
     return "This order was cancelled. No payment was taken.";
   }
-  if (order.status === "awaiting_payment" || order.status === "pending") {
+  if (status === "delivered") {
+    return cod
+      ? "Delivered — Cash on Delivery payment collected. Payment status is now Paid."
+      : null;
+  }
+  if (cod) {
+    return status === "shipped"
+      ? "Your order is on the way. Cash on Delivery payment is marked Paid once the order is delivered."
+      : "Order placed. Pay cash when your order is delivered — payment stays Unpaid until delivery.";
+  }
+  if (pay === "pending") {
     return "Payment has not been confirmed yet. If you completed the payment, your order will update automatically.";
+  }
+  if (pay === "failed") {
+    return "Payment failed for this order. No payment was taken — place a new order to try again.";
   }
   return null;
 }
@@ -69,6 +77,8 @@ export default function OrdersPanel({ className = "" }: { className?: string }) 
   const [filter, setFilter] = useState<OrderFilterKey>("all");
   const [expanded, setExpanded] = useState<string | null>(highlightOrder);
   const [lastHighlight, setLastHighlight] = useState<string | null>(highlightOrder);
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(5);
 
   // Keep the expanded card in sync when the `?order=` query param changes (e.g. browser back/forward).
   if (highlightOrder !== lastHighlight) {
@@ -87,10 +97,9 @@ export default function OrdersPanel({ className = "" }: { className?: string }) 
   const counts = useMemo(() => {
     const base: Record<OrderFilterKey, number> = {
       all: sorted.length,
-      pending: 0,
-      paid: 0,
+      placed: 0,
       shipped: 0,
-      completed: 0,
+      delivered: 0,
       cancelled: 0,
     };
     for (const order of sorted) {
@@ -103,6 +112,13 @@ export default function OrdersPanel({ className = "" }: { className?: string }) 
     () =>
       filter === "all" ? sorted : sorted.filter((order) => orderGroupKey(order) === filter),
     [sorted, filter],
+  );
+
+  const totalPages = Math.max(1, Math.ceil(visible.length / limit));
+  const safePage = Math.min(Math.max(1, page), totalPages);
+  const paginated = useMemo(
+    () => visible.slice((safePage - 1) * limit, safePage * limit),
+    [visible, safePage, limit],
   );
 
   // `useMyOrders` is session-gated (localStorage), so the server renders the skeleton too.
@@ -209,7 +225,10 @@ export default function OrdersPanel({ className = "" }: { className?: string }) 
             <button
               key={key}
               type="button"
-              onClick={() => setFilter(key)}
+              onClick={() => {
+                setFilter(key);
+                setPage(1);
+              }}
               aria-pressed={active}
               className={cn(
                 "inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors duration-200 ease-vestra",
@@ -240,90 +259,109 @@ export default function OrdersPanel({ className = "" }: { className?: string }) 
           </p>
           <button
             type="button"
-            onClick={() => setFilter("all")}
+            onClick={() => {
+              setFilter("all");
+              setPage(1);
+            }}
             className="mt-4 cursor-pointer rounded-lg border border-ink/15 bg-white px-4 py-2 text-xs font-medium text-ink transition-colors hover:bg-nav"
           >
             Show all orders
           </button>
         </div>
       ) : (
-        <div className="space-y-3.5">
-          {visible.map((order) => {
-            const isExpanded = expanded === order.order_number;
-            const hint = orderHint(order);
+        <>
+          <div className="space-y-3.5">
+            {paginated.map((order) => {
+              const isExpanded = expanded === order.order_number;
+              const hint = orderHint(order);
+              const paymentStatus = effectivePaymentStatus(order);
 
-            return (
-              <article
-                key={order.id}
-                id={`order-${order.order_number}`}
-                className={cn(
-                  "overflow-hidden rounded-lg border bg-white transition-colors duration-200",
-                  isExpanded ? "border-ink/25" : "border-ink/10",
-                )}
-              >
-                <div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="m-0 text-sm font-medium text-ink">
-                        {order.order_number}
+              return (
+                <article
+                  key={order.id}
+                  id={`order-${order.order_number}`}
+                  className={cn(
+                    "overflow-hidden rounded-lg border bg-white transition-colors duration-200",
+                    isExpanded ? "border-ink/25" : "border-ink/10",
+                  )}
+                >
+                  <div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="m-0 text-sm font-medium text-ink">
+                          {order.order_number}
+                        </p>
+                        <OrderStatusBadge status={order.status} />
+                        <PaymentStatusBadge status={paymentStatus} />
+                      </div>
+                      <p className="m-0 mt-1.5 text-xs text-muted">
+                        Placed {formatDateTime(order.created_at)} ·{" "}
+                        {paymentMethodLabel(order.payment_method_code)}
                       </p>
-                      <OrderStatusBadge status={order.status} />
-                      {showPaymentBadge(order) && (
-                        <PaymentStatusBadge status={order.payment_status} />
+                      {hint && (
+                        <p className="m-0 mt-1.5 max-w-md text-xs leading-relaxed text-muted">
+                          {hint}
+                        </p>
                       )}
                     </div>
-                    <p className="m-0 mt-1.5 text-xs text-muted">
-                      Placed {formatDateTime(order.created_at)} ·{" "}
-                      {paymentMethodLabel(order.payment_method_code)}
-                    </p>
-                    {hint && (
-                      <p className="m-0 mt-1.5 max-w-md text-xs leading-relaxed text-muted">
-                        {hint}
-                      </p>
-                    )}
-                  </div>
 
-                  <div className="flex flex-wrap items-center gap-2 sm:justify-end">
-                    <div className="mr-1 text-right">
-                      <p className="m-0 text-[10px] font-medium tracking-[0.12em] text-muted uppercase">
-                        Total
-                      </p>
-                      <p className="m-0 mt-0.5 text-sm font-medium text-ink tabular-nums">
-                        {formatPrice(order.total, order.currency)}
-                      </p>
+                    <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+                      <div className="mr-1 text-right">
+                        <p className="m-0 text-[10px] font-medium tracking-[0.12em] text-muted uppercase">
+                          Total
+                        </p>
+                        <p className="m-0 mt-0.5 text-sm font-medium text-ink tabular-nums">
+                          {formatPrice(order.total, order.currency)}
+                        </p>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpanded((prev) =>
+                            prev === order.order_number ? null : order.order_number,
+                          )
+                        }
+                        aria-expanded={isExpanded}
+                        aria-controls={`order-details-${order.order_number}`}
+                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-ink/15 bg-white px-4 py-2.5 text-xs font-medium text-ink transition-colors duration-200 ease-vestra hover:bg-nav"
+                      >
+                        {isExpanded ? "Hide details" : "View details"}
+                        <ChevronDown
+                          className={cn(
+                            "size-3.5 transition-transform duration-300 ease-vestra",
+                            isExpanded && "rotate-180",
+                          )}
+                        />
+                      </button>
                     </div>
-
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setExpanded((prev) =>
-                          prev === order.order_number ? null : order.order_number,
-                        )
-                      }
-                      aria-expanded={isExpanded}
-                      aria-controls={`order-details-${order.order_number}`}
-                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-ink/15 bg-white px-4 py-2.5 text-xs font-medium text-ink transition-colors duration-200 ease-vestra hover:bg-nav"
-                    >
-                      {isExpanded ? "Hide details" : "View details"}
-                      <ChevronDown
-                        className={cn(
-                          "size-3.5 transition-transform duration-300 ease-vestra",
-                          isExpanded && "rotate-180",
-                        )}
-                      />
-                    </button>
                   </div>
-                </div>
 
-                {isExpanded && (
-                  <div id={`order-details-${order.order_number}`}>
-                    <OrderDetailPanel orderNumber={order.order_number} />
-                  </div>
-                )}
-              </article>
-            );
-          })}
-        </div>
+                  {isExpanded && (
+                    <div id={`order-details-${order.order_number}`}>
+                      <OrderDetailPanel orderNumber={order.order_number} />
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+
+          <Pagination
+            page={safePage}
+            totalPages={totalPages}
+            total={visible.length}
+            limit={limit}
+            onPageChange={setPage}
+            onLimitChange={(nextLimit) => {
+              setLimit(nextLimit);
+              setPage(1);
+            }}
+            limitOptions={[5, 10, 25]}
+            itemLabel="orders"
+            className="mt-1"
+          />
+        </>
       )}
     </div>
   );

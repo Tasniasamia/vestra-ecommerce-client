@@ -6,11 +6,16 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
+import { toast } from "sonner";
 import { usePreferences } from "@/components/providers/PreferencesProvider";
+import { useAddToCart } from "@/hooks/api/use-cart";
+import { getApiErrorMessage } from "@/lib/api/client";
+import { getStoredTokens, isRefreshTokenExpired } from "@/lib/api/token-storage";
+import type { AddCartItemPayload } from "@/lib/api/types";
 import { useBag } from "@/lib/bag";
 import SizePicker from "./SizePicker";
 import { Check, CtaArrow, Plus, Spinner } from "./icons";
-import { MSG_CHOOSE, MSG_ERROR, bundleFor, pickerId, type Look } from "./data";
+import { MSG_ERROR, MSG_SOLDOUT, bundleFor, pickerId, type Look } from "./data";
 
 export interface RevealRequest {
   n: number;
@@ -38,9 +43,18 @@ interface SharedProps {
 
 function LookPanel({ look, li, active, isPhone, reduced, hot, setHot, reveal }: SharedProps & { look: Look; li: number; active: boolean }) {
   const bag = useBag();
+  const addToCart = useAddToCart();
   const { formatPrice } = usePreferences();
   const [cards, setCards] = useState<CardState[]>(() =>
-    look.pieces.map(() => ({ sel: 0, touched: false, added: false, loading: false })),
+    look.pieces.map((piece) => {
+      const firstAvailable = piece.product.variants.findIndex((v) => v.a);
+      return {
+        sel: firstAvailable >= 0 ? firstAvailable : 0,
+        touched: false,
+        added: false,
+        loading: false,
+      };
+    }),
   );
   const [picking, setPicking] = useState<number[]>([]);
   const [focusN, setFocusN] = useState<number | null>(null);
@@ -105,17 +119,53 @@ function LookPanel({ look, li, active, isPhone, reduced, hot, setHot, reveal }: 
     addRefs.current[n - 1]?.focus({ preventScroll: true });
   };
 
+  const addPiece = async (n: number) => {
+    const product = look.pieces[n - 1].product;
+    const variant = product.variants[cards[n - 1].sel];
+    if (!variant || !variant.a) throw new Error(MSG_SOLDOUT);
+
+    // Catalog-backed pieces go straight into the customer's real cart.
+    if (product.dbId) {
+      if (!getStoredTokens() || isRefreshTokenExpired()) {
+        throw new Error("Please sign in as a customer to add items to your cart.");
+      }
+      const payload: AddCartItemPayload = {
+        product_id: product.dbId,
+        quantity: 1,
+        variant_id: variant.variantId || String(variant.id),
+        size: variant.o[0],
+        ...(variant.color ? { color: variant.color } : {}),
+      };
+      await addToCart.mutateAsync(payload);
+      return;
+    }
+
+    // Legacy static catalog fallback.
+    await bag.add([{ id: variant.id, quantity: 1 }]);
+  };
+
   const addCards = async (ns: number[]) => {
+    if (ns.length === 0) return true;
     patch(ns, { loading: true });
+    const addedNs: number[] = [];
     try {
-      await bag.add(ns.map((n) => ({ id: look.pieces[n - 1].product.variants[cards[n - 1].sel].id, quantity: 1 })));
-      patch(ns, { loading: false, added: true });
+      for (const n of ns) {
+        await addPiece(n);
+        addedNs.push(n);
+        patch([n], { loading: false, added: true });
+      }
       setPicking((p) => p.filter((x) => !ns.includes(x)));
       if (!reduced && "vibrate" in navigator) navigator.vibrate?.(12);
       return true;
-    } catch {
-      patch(ns, { loading: false });
-      setMsg(MSG_ERROR);
+    } catch (err) {
+      if (addedNs.length) {
+        setPicking((p) => p.filter((x) => !addedNs.includes(x)));
+      }
+      patch(
+        ns.filter((n) => !addedNs.includes(n)),
+        { loading: false },
+      );
+      setMsg(getApiErrorMessage(err, MSG_ERROR));
       return false;
     }
   };
@@ -123,33 +173,26 @@ function LookPanel({ look, li, active, isPhone, reduced, hot, setHot, reveal }: 
   const confirm = (n: number) => {
     patch([n], { touched: true });
     setMsg("");
-    void addCards([n]);
+    void addCards([n]).then((ok) => {
+      if (ok) toast.success("Added to cart");
+    });
   };
 
   const addAll = async () => {
     if (complete || ctaLoading) return;
     setMsg("");
-    const ready: number[] = [];
-    const pending: number[] = [];
+    const remaining: number[] = [];
     cards.forEach((c, i) => {
-      if (c.added) return;
-      const n = i + 1;
-      const v = look.pieces[i].product.variants[c.sel];
-      // Sizes are never guessed: the pre-checked default only counts once touched.
-      if (c.touched && v?.a) ready.push(n);
-      else pending.push(n);
+      if (!c.added) remaining.push(i + 1);
     });
+    if (remaining.length === 0) return;
 
-    if (ready.length) {
-      setCtaLoading(true);
-      await addCards(ready);
-      setCtaLoading(false);
-    }
-    if (pending.length) {
-      setPicking((p) => (isPhone ? [pending[0]] : Array.from(new Set([...p, ...pending]))));
-      setFocusN(pending[0]);
-      if (!isPhone) requestAnimationFrame(() => revealCard(pending[0]));
-      setMsg(MSG_CHOOSE.replace("[items]", pending.map((n) => look.pieces[n - 1].product.name).join(", ")));
+    setCtaLoading(true);
+    const ok = await addCards(remaining);
+    setCtaLoading(false);
+    if (ok) {
+      setPicking([]);
+      toast.success(remaining.length > 1 ? "Full look added to cart" : "Added to cart");
     }
   };
 

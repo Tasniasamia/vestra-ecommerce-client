@@ -6,7 +6,11 @@ import { usePreferences } from "@/components/providers/PreferencesProvider";
 import { useOrderDetail } from "@/hooks/api/use-orders";
 import { getApiErrorMessage } from "@/lib/api/client";
 import {
+  effectivePaymentStatus,
   formatDateTime,
+  isCodOrder,
+  normalizeOrderStatus,
+  orderStatusLabel,
   paymentMethodLabel,
   paymentStatusLabel,
 } from "@/lib/payments";
@@ -51,6 +55,10 @@ export function OrderDetailPanel({ orderNumber }: { orderNumber: string }) {
   }
 
   const items = order.items ?? [];
+  const paymentStatus = paymentStatusLabel(effectivePaymentStatus(order));
+  const cod = isCodOrder(order);
+  const codUnpaid =
+    cod && normalizeOrderStatus(order.status) !== "delivered" && normalizeOrderStatus(order.status) !== "cancelled";
   const shippingParts = [
     order.shipping_address,
     order.shipping_city,
@@ -133,10 +141,14 @@ export function OrderDetailPanel({ orderNumber }: { orderNumber: string }) {
                 </dd>
               </div>
               <div className="flex justify-between gap-3">
-                <dt className="text-muted">Status</dt>
+                <dt className="text-muted">Order status</dt>
                 <dd className="m-0 text-right text-ink">
-                  {paymentStatusLabel(order.payment_status)}
+                  {orderStatusLabel(order.status)}
                 </dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="text-muted">Payment status</dt>
+                <dd className="m-0 text-right text-ink">{paymentStatus}</dd>
               </div>
               <div className="flex justify-between gap-3">
                 <dt className="text-muted">Transaction</dt>
@@ -157,6 +169,11 @@ export function OrderDetailPanel({ orderNumber }: { orderNumber: string }) {
                     {formatDateTime(order.paid_at)}
                   </dd>
                 </div>
+              )}
+              {codUnpaid && (
+                <p className="m-0 rounded-md border border-amber-600/20 bg-amber-50 px-2.5 py-2 text-[11px] leading-relaxed text-amber-800">
+                  Cash on Delivery — payment will be marked Paid once the order is delivered.
+                </p>
               )}
             </dl>
           </div>

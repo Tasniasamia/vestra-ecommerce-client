@@ -7,6 +7,7 @@ import {
   useEffect,
   useMemo,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 import { useCurrencies, useLanguages, useTranslationsGroup } from "@/hooks/api/use-i18n";
@@ -22,6 +23,25 @@ import {
 
 const LANG_STORAGE_KEY = "vestra_language";
 const CURRENCY_STORAGE_KEY = "vestra_currency";
+
+function subscribeStorage(onChange: () => void) {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener("storage", onChange);
+  return () => window.removeEventListener("storage", onChange);
+}
+
+function readStorage(key: string): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+const getSavedLang = () => readStorage(LANG_STORAGE_KEY);
+const getSavedCurrency = () => readStorage(CURRENCY_STORAGE_KEY);
+const getServerStorageSnapshot = () => null;
 
 interface PreferencesContextValue {
   languages: LanguageRecord[];
@@ -60,31 +80,40 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
 
   const [selectedLang, setSelectedLang] = useState<string | null>(null);
   const [selectedCurrency, setSelectedCurrency] = useState<string | null>(null);
+  // Saved preferences live in localStorage; useSyncExternalStore reads them after hydration
+  // (server snapshot is null) and keeps tabs in sync without a setState-in-effect cascade.
+  const savedLang = useSyncExternalStore(
+    subscribeStorage,
+    getSavedLang,
+    getServerStorageSnapshot,
+  );
+  const savedCurrency = useSyncExternalStore(
+    subscribeStorage,
+    getSavedCurrency,
+    getServerStorageSnapshot,
+  );
 
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const savedLang = window.localStorage.getItem(LANG_STORAGE_KEY);
-    const savedCurrency = window.localStorage.getItem(CURRENCY_STORAGE_KEY);
-    if (savedLang) setSelectedLang(savedLang);
-    if (savedCurrency) setSelectedCurrency(savedCurrency);
-  }, []);
-
+  const preferredLanguage = selectedLang ?? savedLang;
   const language = useMemo(() => {
-    if (selectedLang && (languages.length === 0 || languages.some((l) => l.code === selectedLang))) {
-      return selectedLang;
+    if (
+      preferredLanguage &&
+      (languages.length === 0 || languages.some((l) => l.code === preferredLanguage))
+    ) {
+      return preferredLanguage;
     }
     return defaultLanguage;
-  }, [selectedLang, languages, defaultLanguage]);
+  }, [preferredLanguage, languages, defaultLanguage]);
 
+  const preferredCurrency = selectedCurrency ?? savedCurrency;
   const currency = useMemo(() => {
     if (
-      selectedCurrency &&
-      (currencies.length === 0 || currencies.some((c) => c.code === selectedCurrency))
+      preferredCurrency &&
+      (currencies.length === 0 || currencies.some((c) => c.code === preferredCurrency))
     ) {
-      return selectedCurrency;
+      return preferredCurrency;
     }
     return defaultCurrency;
-  }, [selectedCurrency, currencies, defaultCurrency]);
+  }, [preferredCurrency, currencies, defaultCurrency]);
 
   // Keep <html lang dir> synchronized with the active language's RTL flag
   useEffect(() => {

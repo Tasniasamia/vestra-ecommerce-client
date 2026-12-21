@@ -1,6 +1,10 @@
 import type { Metadata } from "next";
 import DynamicProductDetail from "@/components/product/DynamicProductDetail";
 
+// Product slugs are unknown at build time, so route hooks like `usePathname()`
+// in the storefront chrome cannot resolve during prerender.
+export const instant = false;
+
 export async function generateMetadata({
   params,
 }: {

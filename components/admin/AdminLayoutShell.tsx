@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, useMemo, type ReactNode } from "react";
 import {
   Bell,
   BookOpen,
@@ -31,6 +31,7 @@ import {
   User as UserIcon,
   UserCog,
   Users,
+  Wallet,
   X,
 } from "lucide-react";
 import { PreferenceSwitchers } from "@/components/i18n/PreferenceSwitchers";
@@ -84,6 +85,7 @@ const ADMIN_NAV_SECTIONS: NavSection[] = [
     title: "Sales",
     items: [
       { id: "orders", label: "Orders", href: "/admin/orders", icon: ShoppingBag },
+      { id: "payments", label: "Payments", href: "/admin/payment", icon: Wallet },
       { id: "coupons", label: "Coupons", href: "/admin/coupons", icon: Tag },
       {
         id: "payment-methods",
@@ -145,6 +147,16 @@ function getInitials(name?: string) {
     .join("");
 }
 
+const DEFAULT_OPEN_GROUPS: Record<string, boolean> = {
+  "product-management": true,
+  "user-management": true,
+  "content-management": false,
+};
+
+function isPathActive(pathname: string, href: string, exact?: boolean) {
+  return exact ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
+}
+
 function getPageTitle(pathname: string): string {
   if (pathname === "/admin") return "Dashboard";
   for (const section of ADMIN_NAV_SECTIONS) {
@@ -169,42 +181,46 @@ export function AdminLayoutShell({ children }: { children: ReactNode }) {
   const user = data?.user;
 
   const [collapsed, setCollapsed] = useState(false);
-  const [mobileOpen, setMobileOpen] = useState(false);
-  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
-  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
-    "product-management": true,
-    "user-management": true,
-    "content-management": false,
-  });
+  // Menus are keyed by pathname so navigating to another page closes them automatically.
+  const [mobileOpenPath, setMobileOpenPath] = useState<string | null>(null);
+  const mobileOpen = mobileOpenPath === pathname;
+  const setMobileOpen = (next: boolean) => setMobileOpenPath(next ? pathname : null);
+  const [profileMenuPath, setProfileMenuPath] = useState<string | null>(null);
+  const profileMenuOpen = profileMenuPath === pathname;
+  const setProfileMenuOpen = (next: boolean) => setProfileMenuPath(next ? pathname : null);
 
   const profileMenuRef = useRef<HTMLDivElement>(null);
 
-  // Auto-open the submenu group containing the active route
-  useEffect(() => {
+  // Groups containing the active route open by default. User toggles are kept per pathname,
+  // so route changes start fresh without a setState-in-effect.
+  const activeGroupIds = useMemo(() => {
+    const ids = new Set<string>();
     for (const section of ADMIN_NAV_SECTIONS) {
       for (const item of section.items) {
-        if (
-          item.children?.some(
-            (child) => pathname === child.href || pathname.startsWith(`${child.href}/`),
-          )
-        ) {
-          setOpenGroups((prev) => ({ ...prev, [item.id]: true }));
+        if (item.children?.some((child) => isPathActive(pathname, child.href))) {
+          ids.add(item.id);
         }
       }
     }
-    setMobileOpen(false);
-    setProfileMenuOpen(false);
+    return ids;
   }, [pathname]);
+  const [groupState, setGroupState] = useState<{
+    path: string;
+    overrides: Record<string, boolean>;
+  }>({ path: pathname, overrides: {} });
+  const groupOverrides = groupState.path === pathname ? groupState.overrides : {};
+  const isGroupOpen = (id: string) =>
+    groupOverrides[id] ?? (activeGroupIds.has(id) || Boolean(DEFAULT_OPEN_GROUPS[id]));
 
   useEffect(() => {
     if (!profileMenuOpen) return;
     const onPointerDown = (e: MouseEvent) => {
       if (profileMenuRef.current && !profileMenuRef.current.contains(e.target as Node)) {
-        setProfileMenuOpen(false);
+        setProfileMenuPath(null);
       }
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setProfileMenuOpen(false);
+      if (e.key === "Escape") setProfileMenuPath(null);
     };
     document.addEventListener("mousedown", onPointerDown);
     window.addEventListener("keydown", onKey);
@@ -217,21 +233,20 @@ export function AdminLayoutShell({ children }: { children: ReactNode }) {
   const toggleGroup = (id: string) => {
     if (collapsed) {
       setCollapsed(false);
-      setOpenGroups((prev) => ({ ...prev, [id]: true }));
+      setGroupState({ path: pathname, overrides: { ...groupOverrides, [id]: true } });
       return;
     }
-    setOpenGroups((prev) => ({ ...prev, [id]: !prev[id] }));
+    setGroupState({ path: pathname, overrides: { ...groupOverrides, [id]: !isGroupOpen(id) } });
   };
 
   const handleSignOut = () => {
-    setProfileMenuOpen(false);
+    setProfileMenuPath(null);
     logoutMutation.mutate(undefined, {
       onSettled: () => router.push("/login"),
     });
   };
 
-  const isRouteActive = (href: string, exact?: boolean) =>
-    exact ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
+  const isRouteActive = (href: string, exact?: boolean) => isPathActive(pathname, href, exact);
 
   const renderSidebarContent = (isMobile = false) => {
     const isCompact = !isMobile && collapsed;
@@ -285,7 +300,7 @@ export function AdminLayoutShell({ children }: { children: ReactNode }) {
                   const Icon = item.icon;
 
                   if (item.children) {
-                    const isGroupOpen = Boolean(openGroups[item.id]);
+                    const isGroupOpenNow = isGroupOpen(item.id);
                     const hasActiveChild = item.children.some((c) => isRouteActive(c.href));
 
                     return (
@@ -315,13 +330,13 @@ export function AdminLayoutShell({ children }: { children: ReactNode }) {
                             <ChevronDown
                               className={cn(
                                 "size-3.5 shrink-0 text-white/50 transition-transform duration-200",
-                                isGroupOpen ? "rotate-180" : "-rotate-90",
+                                isGroupOpenNow ? "rotate-180" : "-rotate-90",
                               )}
                             />
                           )}
                         </button>
 
-                        {!isCompact && isGroupOpen && (
+                        {!isCompact && isGroupOpenNow && (
                           <ul className="mt-1 ml-4 space-y-0.5 border-l border-white/12 pl-3">
                             {item.children.map((sub) => {
                               const SubIcon = sub.icon;
@@ -488,7 +503,7 @@ export function AdminLayoutShell({ children }: { children: ReactNode }) {
             <div ref={profileMenuRef} className="relative">
               <button
                 type="button"
-                onClick={() => setProfileMenuOpen((prev) => !prev)}
+                onClick={() => setProfileMenuOpen(!profileMenuOpen)}
                 className="flex cursor-pointer items-center gap-2.5 rounded-full border border-ink/10 bg-nav/60 py-1 pr-3 pl-1 transition-colors hover:bg-nav"
               >
                 {user?.avatar_url ? (

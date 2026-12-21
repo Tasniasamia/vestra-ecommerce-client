@@ -17,13 +17,18 @@ import {
   Truck,
 } from "lucide-react";
 import { DashboardShell } from "@/components/dashboard/DashboardShell";
-import { OrderStatusBadge } from "@/components/orders/OrderStatusBadge";
+import { OrderStatusBadge, PaymentStatusBadge } from "@/components/orders/OrderStatusBadge";
 import OrdersPanel from "@/components/orders/OrdersPanel";
 import { usePreferences } from "@/components/providers/PreferencesProvider";
 import { useMe } from "@/hooks/api/use-auth";
 import { useMyOrders } from "@/hooks/api/use-orders";
 import { useBag } from "@/lib/bag";
-import { formatDate, paymentMethodLabel } from "@/lib/payments";
+import {
+  effectivePaymentStatus,
+  formatDate,
+  normalizeOrderStatus,
+  paymentMethodLabel,
+} from "@/lib/payments";
 import { cn } from "@/lib/utils";
 
 type UserTab = "overview" | "orders" | "wishlist" | "activity";
@@ -98,9 +103,13 @@ function UserDashboardContent() {
   );
   const recentOrders = sortedOrders.slice(0, 3);
   const totalOrders = orders.length;
-  const inTransit = orders.filter((order) => order.status === "shipped").length;
-  const awaitingPayment = orders.filter((order) =>
-    ["awaiting_payment", "pending", "failed"].includes(order.status),
+  const inTransit = orders.filter(
+    (order) => normalizeOrderStatus(order.status) === "shipped",
+  ).length;
+  const awaitingPayment = orders.filter(
+    (order) =>
+      normalizeOrderStatus(order.status) !== "cancelled" &&
+      effectivePaymentStatus(order) === "pending",
   ).length;
 
   const profileFields = [
@@ -361,6 +370,7 @@ function UserDashboardContent() {
                                 {order.order_number}
                               </span>
                               <OrderStatusBadge status={order.status} />
+                              <PaymentStatusBadge status={effectivePaymentStatus(order)} />
                             </div>
                             <p className="m-0 mt-1 text-xs text-muted">
                               {formatDate(order.created_at)} ·{" "}

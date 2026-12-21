@@ -18,10 +18,15 @@ export interface Variant {
   id: number;
   a: boolean;
   o: [string];
+  /** Backend variant id (e.g. "eu-43") when the look came from the catalog API. */
+  variantId?: string;
+  color?: string;
 }
 
 export interface Product {
   id: string;
+  /** Backend product id when the look came from the catalog API. */
+  dbId?: number;
   name: string;
   vendor: string;
   type: string;

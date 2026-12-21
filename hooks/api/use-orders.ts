@@ -267,7 +267,13 @@ async function resolvePaymentReturn(
 
       const status: PaymentOutcomeStatus = normalizePaymentStatus(resolved.status);
       resolved.status = status;
-      if (!waitForSettlement || status !== "pending" || attempt === maxAttempts - 1) {
+      // Only gateway payments can settle asynchronously (webhook). COD stays pending until delivery.
+      if (
+        !waitForSettlement ||
+        gateway === "order" ||
+        status !== "pending" ||
+        attempt === maxAttempts - 1
+      ) {
         return resolved;
       }
       await sleep(1200);
