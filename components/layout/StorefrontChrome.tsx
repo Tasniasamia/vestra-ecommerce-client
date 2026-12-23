@@ -8,8 +8,10 @@ import Footer from "@/components/Footer";
 export function StorefrontChrome({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const isAdminRoute = pathname === "/admin" || pathname.startsWith("/admin/");
+  const isEmployeeRoute = pathname === "/employee" || pathname.startsWith("/employee/");
+  const isTokenResponseRoute = pathname === "/shift-exchange/respond";
 
-  if (isAdminRoute) {
+  if (isAdminRoute || isEmployeeRoute || isTokenResponseRoute) {
     return <>{children}</>;
   }
 

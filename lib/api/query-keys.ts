@@ -143,4 +143,116 @@ export const queryKeys = {
       [...queryKeys.virtualTryOn.all, "generations", filters ?? {}] as const,
     detail: (id: number | string) => [...queryKeys.virtualTryOn.all, "detail", String(id)] as const,
   },
+
+  hrm: {
+    all: ["hrm"] as const,
+    dashboard: () => [...queryKeys.hrm.all, "dashboard"] as const,
+    performance: (filters: object = {}) =>
+      [...queryKeys.hrm.all, "performance", filters] as const,
+    performanceSettings: () => [...queryKeys.hrm.all, "performance-settings"] as const,
+    activity: (filters: object = {}) =>
+      [...queryKeys.hrm.all, "activity", filters] as const,
+    employees: {
+      all: () => [...queryKeys.hrm.all, "employees"] as const,
+      list: (filters: object = {}) =>
+        [...queryKeys.hrm.employees.all(), "list", filters] as const,
+      directory: () => [...queryKeys.hrm.employees.all(), "directory"] as const,
+      detail: (id: string) => [...queryKeys.hrm.employees.all(), "detail", id] as const,
+    },
+    shifts: {
+      all: () => [...queryKeys.hrm.all, "shifts"] as const,
+      list: (activeOnly = false) =>
+        [...queryKeys.hrm.shifts.all(), { activeOnly }] as const,
+    },
+    schedules: {
+      all: () => [...queryKeys.hrm.all, "schedules"] as const,
+      list: (filters: object = {}) =>
+        [...queryKeys.hrm.schedules.all(), "list", filters] as const,
+    },
+    attendance: {
+      all: () => [...queryKeys.hrm.all, "attendance"] as const,
+      list: (filters: object = {}) =>
+        [...queryKeys.hrm.attendance.all(), "list", filters] as const,
+    },
+    holidays: {
+      all: () => [...queryKeys.hrm.all, "holidays"] as const,
+      list: (filters: object = {}) =>
+        [...queryKeys.hrm.holidays.all(), "list", filters] as const,
+    },
+    specialWorkingDays: {
+      all: () => [...queryKeys.hrm.all, "special-working-days"] as const,
+      list: (filters: object = {}) =>
+        [...queryKeys.hrm.specialWorkingDays.all(), "list", filters] as const,
+    },
+    leaveTypes: {
+      all: () => [...queryKeys.hrm.all, "leave-types"] as const,
+      list: (activeOnly = false) =>
+        [...queryKeys.hrm.leaveTypes.all(), { activeOnly }] as const,
+    },
+    leaveBalances: {
+      all: () => [...queryKeys.hrm.all, "leave-balances"] as const,
+      employee: (employeeId: string, year: number) =>
+        [...queryKeys.hrm.leaveBalances.all(), employeeId, year] as const,
+    },
+    leaveRequests: {
+      all: () => [...queryKeys.hrm.all, "leave-requests"] as const,
+      list: (filters: object = {}) =>
+        [...queryKeys.hrm.leaveRequests.all(), "list", filters] as const,
+    },
+    shiftExchanges: {
+      all: () => [...queryKeys.hrm.all, "shift-exchanges"] as const,
+      list: (filters: object = {}) =>
+        [...queryKeys.hrm.shiftExchanges.all(), "list", filters] as const,
+      detail: (id: string) =>
+        [...queryKeys.hrm.shiftExchanges.all(), "detail", id] as const,
+    },
+    payroll: {
+      all: () => [...queryKeys.hrm.all, "payroll"] as const,
+      policies: () => [...queryKeys.hrm.payroll.all(), "policies"] as const,
+      runs: (filters: object = {}) =>
+        [...queryKeys.hrm.payroll.all(), "runs", filters] as const,
+      run: (id: string) => [...queryKeys.hrm.payroll.all(), "run", id] as const,
+      payouts: (filters: object = {}) =>
+        [...queryKeys.hrm.payroll.all(), "payouts", filters] as const,
+      payout: (id: string) => [...queryKeys.hrm.payroll.all(), "payout", id] as const,
+      providers: () => [...queryKeys.hrm.payroll.all(), "providers"] as const,
+    },
+    notifications: {
+      all: () => [...queryKeys.hrm.all, "notifications"] as const,
+      list: (limit = 50) => [...queryKeys.hrm.notifications.all(), { limit }] as const,
+    },
+    me: {
+      all: () => [...queryKeys.hrm.all, "me"] as const,
+      dashboard: () => [...queryKeys.hrm.me.all(), "dashboard"] as const,
+      profile: () => [...queryKeys.hrm.me.all(), "profile"] as const,
+      schedules: (filters: object = {}) =>
+        [...queryKeys.hrm.me.all(), "schedules", filters] as const,
+      attendance: (filters: object = {}) =>
+        [...queryKeys.hrm.me.all(), "attendance", filters] as const,
+      holidays: (filters: object = {}) =>
+        [...queryKeys.hrm.me.all(), "holidays", filters] as const,
+      leaveTypes: () => [...queryKeys.hrm.me.all(), "leave-types"] as const,
+      leaveBalances: (year: number) =>
+        [...queryKeys.hrm.me.all(), "leave-balances", year] as const,
+      leaveRequests: (filters: object = {}) =>
+        [...queryKeys.hrm.me.all(), "leave-requests", filters] as const,
+      directory: () => [...queryKeys.hrm.me.all(), "directory"] as const,
+      colleagueSchedules: (employeeId: string) =>
+        [...queryKeys.hrm.me.all(), "colleague-schedules", employeeId] as const,
+      shiftExchanges: (filters: object = {}) =>
+        [...queryKeys.hrm.me.all(), "shift-exchanges", filters] as const,
+      payslips: () => [...queryKeys.hrm.me.all(), "payslips"] as const,
+      payslip: (id: string) => [...queryKeys.hrm.me.all(), "payslip", id] as const,
+      performance: (filters: object = {}) =>
+        [...queryKeys.hrm.me.all(), "performance", filters] as const,
+      activity: (filters: object = {}) =>
+        [...queryKeys.hrm.me.all(), "activity", filters] as const,
+      notifications: (limit = 50) =>
+        [...queryKeys.hrm.me.all(), "notifications", { limit }] as const,
+    },
+    shiftTokens: {
+      all: () => [...queryKeys.hrm.all, "shift-tokens"] as const,
+      preview: (token: string) => [...queryKeys.hrm.shiftTokens.all(), token] as const,
+    },
+  },
 } as const;

@@ -4,12 +4,18 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useMemo, type ReactNode } from "react";
 import {
-  Bell,
+  Activity,
+  ArrowLeftRight,
+  BadgeDollarSign,
+  Banknote,
   BookOpen,
   Boxes,
+  CalendarDays,
+  CalendarOff,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Coins,
   CreditCard,
   Tag,
@@ -20,6 +26,7 @@ import {
   Languages,
   Layers,
   LayoutDashboard,
+  Loader2,
   LogOut,
   Mail,
   Menu,
@@ -28,6 +35,7 @@ import {
   ShieldCheck,
   ShoppingBag,
   Sparkles,
+  Trophy,
   User as UserIcon,
   UserCog,
   Users,
@@ -35,13 +43,18 @@ import {
   X,
 } from "lucide-react";
 import { PreferenceSwitchers } from "@/components/i18n/PreferenceSwitchers";
+import { ActivityHeartbeat } from "@/components/hrm/ActivityHeartbeat";
+import { NotificationMenu } from "@/components/hrm/NotificationMenu";
 import { useLogout, useMe } from "@/hooks/api/use-auth";
+import { hasPermission } from "@/lib/hrm-permissions";
+import type { HrmModuleKey } from "@/lib/api/types";
 import { cn } from "@/lib/utils";
 
 interface SubNavItem {
   label: string;
   href: string;
   icon: typeof LayoutDashboard;
+  permission?: HrmModuleKey;
 }
 
 interface NavGroupItem {
@@ -50,6 +63,7 @@ interface NavGroupItem {
   icon: typeof LayoutDashboard;
   href?: string;
   exact?: boolean;
+  permission?: HrmModuleKey;
   children?: SubNavItem[];
 }
 
@@ -57,6 +71,88 @@ interface NavSection {
   title: string;
   items: NavGroupItem[];
 }
+
+/** HRM workspace links shared by admins and permission-granted employee staff. */
+const HRM_WORKSPACE_ITEMS: NavGroupItem[] = [
+  {
+    id: "hrm-dashboard",
+    label: "HRM Dashboard",
+    href: "/admin/hrm",
+    icon: LayoutDashboard,
+    exact: true,
+    permission: "hrm_dashboard",
+  },
+  {
+    id: "hrm-employees",
+    label: "Employees",
+    href: "/admin/hrm/employees",
+    icon: UserCog,
+    permission: "hrm_employees",
+  },
+  {
+    id: "hrm-roles",
+    label: "Roles & Permissions",
+    href: "/admin/hrm/roles",
+    icon: ShieldCheck,
+    permission: "hrm_employees",
+  },
+  {
+    id: "hrm-schedules",
+    label: "Shifts & Schedules",
+    href: "/admin/hrm/schedules",
+    icon: CalendarDays,
+    permission: "hrm_schedules",
+  },
+  {
+    id: "hrm-attendance",
+    label: "Attendance",
+    href: "/admin/hrm/attendance",
+    icon: Clock,
+    permission: "hrm_attendance",
+  },
+  {
+    id: "hrm-leave",
+    label: "Leave & Holidays",
+    href: "/admin/hrm/leave",
+    icon: CalendarOff,
+    permission: "hrm_leave",
+  },
+  {
+    id: "hrm-shift-exchanges",
+    label: "Shift Exchanges",
+    href: "/admin/hrm/shift-exchanges",
+    icon: ArrowLeftRight,
+    permission: "hrm_shift_exchange",
+  },
+  {
+    id: "hrm-payroll",
+    label: "Payroll",
+    href: "/admin/hrm/payroll",
+    icon: BadgeDollarSign,
+    permission: "hrm_payroll",
+  },
+  {
+    id: "hrm-payouts",
+    label: "Payouts",
+    href: "/admin/hrm/payouts",
+    icon: Banknote,
+    permission: "hrm_payments",
+  },
+  {
+    id: "hrm-performance",
+    label: "Performance",
+    href: "/admin/hrm/performance",
+    icon: Trophy,
+    permission: "hrm_performance",
+  },
+  {
+    id: "hrm-activity",
+    label: "Activity Log",
+    href: "/admin/hrm/activity",
+    icon: Activity,
+    permission: "hrm_activity",
+  },
+];
 
 const ADMIN_NAV_SECTIONS: NavSection[] = [
   {
@@ -104,10 +200,19 @@ const ADMIN_NAV_SECTIONS: NavSection[] = [
         icon: Users,
         children: [
           { label: "All Users", href: "/admin/users", icon: Users },
-          { label: "Employees & HRM", href: "/admin/employees", icon: UserCog },
+          {
+            label: "Employees & HRM",
+            href: "/admin/hrm/employees",
+            icon: UserCog,
+            permission: "hrm_employees",
+          },
         ],
       },
     ],
+  },
+  {
+    title: "Human Resources",
+    items: HRM_WORKSPACE_ITEMS.filter((item) => item.permission !== "hrm_employees"),
   },
   {
     title: "Content & Media",
@@ -157,8 +262,33 @@ function isPathActive(pathname: string, href: string, exact?: boolean) {
   return exact ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
 }
 
+const EMPLOYEE_PAGE_TITLES: Record<string, string> = {
+  "/employee": "Employee Dashboard",
+  "/employee/attendance": "Attendance",
+  "/employee/schedule": "Schedule & Shift Exchange",
+  "/employee/leave": "Leave & Holidays",
+  "/employee/payslips": "Payslips",
+  "/employee/performance": "Performance",
+  "/employee/activity": "Activity Log",
+  "/employee/notifications": "Notifications",
+  "/employee/profile": "My Profile",
+  "/shift-exchange/respond": "Shift Exchange Response",
+};
+
 function getPageTitle(pathname: string): string {
   if (pathname === "/admin") return "Dashboard";
+  if (pathname === "/admin/employees") return "Employees & HRM";
+  if (pathname === "/admin/hrm") return "HRM Dashboard";
+  if (EMPLOYEE_PAGE_TITLES[pathname]) return EMPLOYEE_PAGE_TITLES[pathname];
+  if (pathname.startsWith("/employee/")) {
+    const match = Object.entries(EMPLOYEE_PAGE_TITLES).find(([href]) =>
+      pathname.startsWith(`${href}/`),
+    );
+    if (match) return match[1];
+  }
+  if (pathname.startsWith("/admin/employees/")) return "User Management / Employee Profile";
+  if (pathname.startsWith("/admin/hrm/employees/")) return "Human Resources / Employee Profile";
+  if (pathname.startsWith("/admin/hrm/payroll/")) return "Human Resources / Payroll Run";
   for (const section of ADMIN_NAV_SECTIONS) {
     for (const item of section.items) {
       if (item.href && pathname === item.href) return item.label;
@@ -176,9 +306,41 @@ function getPageTitle(pathname: string): string {
 export function AdminLayoutShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { data } = useMe();
+  const { data, isPending } = useMe();
   const logoutMutation = useLogout();
   const user = data?.user;
+  const role = user?.role;
+  const permissions = data?.permissions;
+  const isEmployeeUser = role === "employee";
+  const brandHref = isEmployeeUser ? "/employee" : "/admin";
+  const profileHref = isEmployeeUser ? "/employee/profile" : "/admin/profile";
+
+  const visibleSections = useMemo<NavSection[]>(() => {
+    if (!isEmployeeUser) return ADMIN_NAV_SECTIONS;
+    const permitted = HRM_WORKSPACE_ITEMS.filter(
+      (item) =>
+        item.permission && hasPermission(role, permissions, item.permission, "view"),
+    );
+    const sections: NavSection[] = [
+      {
+        title: "My Workspace",
+        items: [
+          {
+            id: "employee-home",
+            label: "Employee Dashboard",
+            href: "/employee",
+            icon: LayoutDashboard,
+            exact: true,
+          },
+          { id: "employee-account", label: "My Profile", href: "/employee/profile", icon: UserIcon },
+        ],
+      },
+    ];
+    if (permitted.length > 0) {
+      sections.push({ title: "HRM Workspace", items: permitted });
+    }
+    return sections;
+  }, [isEmployeeUser, role, permissions]);
 
   const [collapsed, setCollapsed] = useState(false);
   // Menus are keyed by pathname so navigating to another page closes them automatically.
@@ -195,7 +357,7 @@ export function AdminLayoutShell({ children }: { children: ReactNode }) {
   // so route changes start fresh without a setState-in-effect.
   const activeGroupIds = useMemo(() => {
     const ids = new Set<string>();
-    for (const section of ADMIN_NAV_SECTIONS) {
+    for (const section of visibleSections) {
       for (const item of section.items) {
         if (item.children?.some((child) => isPathActive(pathname, child.href))) {
           ids.add(item.id);
@@ -203,7 +365,7 @@ export function AdminLayoutShell({ children }: { children: ReactNode }) {
       }
     }
     return ids;
-  }, [pathname]);
+  }, [pathname, visibleSections]);
   const [groupState, setGroupState] = useState<{
     path: string;
     overrides: Record<string, boolean>;
@@ -260,13 +422,13 @@ export function AdminLayoutShell({ children }: { children: ReactNode }) {
             isCompact ? "justify-center px-0" : "justify-between px-5",
           )}
         >
-          <Link href="/admin" className="flex items-center gap-2.5 overflow-hidden">
+          <Link href={brandHref} className="flex items-center gap-2.5 overflow-hidden">
             <span className="font-wordmark text-[1.15rem] tracking-[0.06em] text-white">
               {isCompact ? "V" : "VESTRA"}
             </span>
             {!isCompact && (
               <span className="rounded bg-white/12 px-1.5 py-0.5 text-[10px] font-medium tracking-[0.14em] text-white/80 uppercase">
-                ADMIN
+                {isEmployeeUser ? "EMPLOYEE" : "ADMIN"}
               </span>
             )}
           </Link>
@@ -287,7 +449,7 @@ export function AdminLayoutShell({ children }: { children: ReactNode }) {
           aria-label="Admin navigation"
           className="vestra-scrollbar-dark flex-1 space-y-5 overflow-y-auto px-3 py-5"
         >
-          {ADMIN_NAV_SECTIONS.map((section) => (
+          {visibleSections.map((section) => (
             <div key={section.title}>
               {!isCompact && (
                 <p className="mb-2 px-3 text-[10px] font-semibold tracking-[0.16em] text-white/40 uppercase">
@@ -422,8 +584,20 @@ export function AdminLayoutShell({ children }: { children: ReactNode }) {
     );
   };
 
+  // Wait for live auth state before painting navigation so employees granted
+  // admin sections never briefly see the full admin menu.
+  if (isPending && !data) {
+    return (
+      <div className="flex min-h-screen w-full flex-col items-center justify-center gap-3 bg-bg/55 text-muted">
+        <Loader2 className="size-5 animate-spin" />
+        <p className="text-xs">Loading workspace...</p>
+      </div>
+    );
+  }
+
   return (
     <div className="flex min-h-screen w-full bg-nav text-ink">
+      <ActivityHeartbeat />
       {/* Desktop Collapsible Sidebar */}
       <aside
         className={cn(
@@ -490,14 +664,7 @@ export function AdminLayoutShell({ children }: { children: ReactNode }) {
               <PreferenceSwitchers compact />
             </div>
 
-            <button
-              type="button"
-              aria-label="Notifications"
-              className="relative inline-flex size-9 cursor-pointer items-center justify-center rounded-full text-ink transition-colors hover:bg-nav"
-            >
-              <Bell className="size-[18px]" />
-              <span className="absolute top-1.5 right-1.5 size-2 rounded-full bg-ink" />
-            </button>
+            <NotificationMenu />
 
             {/* Admin Profile Dropdown */}
             <div ref={profileMenuRef} className="relative">
@@ -534,12 +701,21 @@ export function AdminLayoutShell({ children }: { children: ReactNode }) {
                   </div>
                   <div className="p-1.5">
                     <Link
-                      href="/admin/profile"
+                      href={profileHref}
                       className="flex items-center gap-2.5 rounded-md px-3 py-2 text-sm text-ink hover:bg-nav"
                     >
                       <UserIcon className="size-4 text-muted" />
                       My Profile
                     </Link>
+                    {isEmployeeUser ? (
+                      <Link
+                        href="/employee"
+                        className="flex items-center gap-2.5 rounded-md px-3 py-2 text-sm text-ink hover:bg-nav"
+                      >
+                        <LayoutDashboard className="size-4 text-muted" />
+                        Employee Dashboard
+                      </Link>
+                    ) : null}
                     <Link
                       href="/"
                       className="flex items-center gap-2.5 rounded-md px-3 py-2 text-sm text-ink hover:bg-nav"

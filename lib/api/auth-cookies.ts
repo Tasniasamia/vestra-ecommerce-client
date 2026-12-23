@@ -69,6 +69,7 @@ export function clearPaymentFlowCookie() {
 /** Resolve default home route for a given user role. */
 export function getRoleHomePath(role?: string | null): string {
   if (role === "admin") return "/admin";
+  if (role === "employee") return "/employee";
   if (role === "customer" || role === "user") return "/user";
   return "/";
 }

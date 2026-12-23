@@ -83,7 +83,14 @@ function LoginForm() {
           next &&
           next.startsWith("/") &&
           !(role === "admin" && (next === "/user" || next.startsWith("/user/"))) &&
-          !(role !== "admin" && (next === "/admin" || next.startsWith("/admin/")));
+          !(
+            role !== "admin" &&
+            (next === "/admin" || next.startsWith("/admin/")) &&
+            !(
+              role === "employee" &&
+              (next.startsWith("/admin/hrm") || next.startsWith("/admin/employees"))
+            )
+          );
 
         router.push(canUseNext ? next : roleHome);
       },

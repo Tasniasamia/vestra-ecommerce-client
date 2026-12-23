@@ -54,7 +54,8 @@ export interface TokenTimers {
 
 export interface AuthSession extends TokenTimers {
   user: SafeUser;
-  permissions: unknown[];
+  permissions: EmployeePermission[];
+  employee?: HrmEmployeeRecord | null;
 }
 
 export interface RegisterPayload {
@@ -134,7 +135,8 @@ export interface UpdateMePayload {
 
 export interface MeResponseData {
   user: SafeUser;
-  permissions: unknown[];
+  permissions: EmployeePermission[];
+  employee?: HrmEmployeeRecord | null;
 }
 
 export interface ListUsersParams {
@@ -1088,4 +1090,1108 @@ export interface UpsertCouponPayload {
   starts_at?: string | null;
   ends_at?: string | null;
   enable?: boolean;
+}
+/* ==========================================================================
+   HRM — Human Resource Management
+   ========================================================================== */
+
+export type HrmModuleKey =
+  | "products"
+  | "categories"
+  | "looks"
+  | "orders"
+  | "payment_methods"
+  | "pages"
+  | "site_settings"
+  | "faqs"
+  | "contacts"
+  | "hrm"
+  | "hrm_dashboard"
+  | "hrm_employees"
+  | "hrm_schedules"
+  | "hrm_attendance"
+  | "hrm_leave"
+  | "hrm_shift_exchange"
+  | "hrm_payroll"
+  | "hrm_payments"
+  | "hrm_performance"
+  | "hrm_activity";
+
+export type HrmAction = "view" | "create" | "update" | "delete";
+
+export interface EmployeePermission {
+  module_key: HrmModuleKey;
+  can_view: boolean;
+  can_create: boolean;
+  can_update: boolean;
+  can_delete: boolean;
+}
+
+export type HrmEmploymentType = "full_time" | "part_time";
+
+export type HrmEmployeeStatus = "active" | "on_leave" | "terminated";
+
+export interface HrmWorkDaysConfig {
+  /** 0 = Sunday ... 6 = Saturday. Null = no weekly pattern configured (legacy). */
+  working_days: number[] | null;
+}
+
+/** Effective shift resolved from assigned shift + per-employee overrides. */
+export interface HrmEffectiveShift {
+  shiftId: string | null;
+  shiftName: string | null;
+  startTime: string | null;
+  endTime: string | null;
+  crossesMidnight: boolean;
+  breakMinutes: number;
+  breakOverridden: boolean;
+  timeOverridden: boolean;
+  graceLateMinutes: number;
+  graceEarlyMinutes: number;
+  dailyWorkingMinutes: number | null;
+  source: "employee_override" | "assigned_shift" | "custom" | "none";
+}
+
+export interface HrmWorkConfig {
+  employment_type: HrmEmploymentType | string;
+  working_days: number[] | null;
+  effective_shift: HrmEffectiveShift;
+}
+
+export interface HrmEmployeeRecord {
+  id: string;
+  user_id: string;
+  employee_code: string | null;
+  department: string | null;
+  designation: string | null;
+  salary: string | number | null;
+  joined_at: string | null;
+  status: HrmEmployeeStatus;
+  termination_date: string | null;
+  manager_id?: string | null;
+  employment_type: HrmEmploymentType;
+  assigned_shift_id?: string | null;
+  working_days?: number[] | null;
+  schedule_start_time?: string | null;
+  schedule_end_time?: string | null;
+  schedule_break_minutes?: number | null;
+  schedule_crosses_midnight?: boolean | null;
+  work_location: string | null;
+  created_by: string | null;
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface HrmEmployeeRow extends HrmEmployeeRecord {
+  full_name: string;
+  email: string;
+  phone: string | null;
+  avatar_url: string | null;
+  user_is_active: boolean;
+  user_is_verified: boolean;
+  user_last_login_at: string | null;
+  manager_name?: string | null;
+  assigned_shift_name?: string | null;
+  assigned_shift_start_time?: string | null;
+  assigned_shift_end_time?: string | null;
+  assigned_shift_break_minutes?: number | null;
+  assigned_shift_crosses_midnight?: boolean | null;
+}
+
+export interface HrmEmployeeDetail extends HrmEmployeeRow {
+  user_role?: UserRole;
+  user_created_at?: string;
+}
+
+export interface SalaryRevision {
+  id: string;
+  employee_id: string;
+  effective_from: string;
+  basic_salary: string | number;
+  house_rent_allowance: string | number;
+  medical_allowance: string | number;
+  transport_allowance: string | number;
+  other_allowances: string | number;
+  currency: string;
+  change_type: "initial" | "increment" | "promotion" | "adjustment" | "correction";
+  designation: string | null;
+  department: string | null;
+  reason: string | null;
+  created_by: string | null;
+  created_at: string;
+}
+
+export interface HrmEmployeeDetailResponse {
+  employee: HrmEmployeeDetail;
+  salary_history: SalaryRevision[];
+  permissions: EmployeePermission[];
+  work_config?: HrmWorkConfig;
+}
+
+export interface HrmEmployeeDirectoryItem {
+  id: string;
+  user_id: string;
+  employee_code: string | null;
+  full_name: string;
+  email: string;
+  department: string | null;
+  designation: string | null;
+  status: HrmEmployeeStatus;
+  joined_at: string | null;
+  termination_date: string | null;
+}
+
+export interface ListEmployeesParams {
+  page?: number;
+  limit?: number;
+  search?: string;
+  status?: HrmEmployeeStatus | "";
+  department?: string;
+  sort_by?: string;
+  sort_dir?: "asc" | "desc";
+}
+
+export interface PaginatedEmployeesData {
+  employees: HrmEmployeeRow[];
+  pagination: PaginationMeta;
+}
+
+export interface CreateEmployeePayload {
+  user_id?: string;
+  full_name?: string;
+  email?: string;
+  phone?: string;
+  password?: string;
+  employee_code?: string;
+  department?: string;
+  designation?: string;
+  salary?: number;
+  basic_salary?: number;
+  house_rent_allowance?: number;
+  medical_allowance?: number;
+  transport_allowance?: number;
+  other_allowances?: number;
+  currency?: string;
+  joined_at?: string;
+  status?: HrmEmployeeStatus;
+  employment_type?: HrmEmploymentType;
+  work_location?: string;
+  assigned_shift_id?: string | null;
+  working_days?: number[] | null;
+  schedule_start_time?: string | null;
+  schedule_end_time?: string | null;
+  schedule_break_minutes?: number | null;
+  schedule_crosses_midnight?: boolean | null;
+}
+
+export interface UpdateEmployeePayload {
+  employee_code?: string | null;
+  department?: string | null;
+  designation?: string | null;
+  joined_at?: string;
+  status?: HrmEmployeeStatus;
+  termination_date?: string | null;
+  employment_type?: HrmEmploymentType;
+  work_location?: string | null;
+  assigned_shift_id?: string | null;
+  working_days?: number[] | null;
+  schedule_start_time?: string | null;
+  schedule_end_time?: string | null;
+  schedule_break_minutes?: number | null;
+  schedule_crosses_midnight?: boolean | null;
+}
+
+export interface SalaryRevisionPayload {
+  effective_from: string;
+  basic_salary: number;
+  house_rent_allowance?: number;
+  medical_allowance?: number;
+  transport_allowance?: number;
+  other_allowances?: number;
+  currency?: string;
+  change_type: "increment" | "promotion" | "adjustment" | "correction";
+  designation?: string;
+  department?: string;
+  reason?: string;
+}
+
+export interface ReplacePermissionsPayload {
+  permissions: EmployeePermission[];
+}
+
+/* -------------------------------- Shifts -------------------------------- */
+
+export interface HrmShift {
+  id: string;
+  name: string;
+  start_time: string;
+  end_time: string;
+  crosses_midnight: boolean;
+  break_minutes: number;
+  grace_late_minutes: number;
+  grace_early_minutes: number;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateShiftPayload {
+  name: string;
+  start_time: string;
+  end_time: string;
+  crosses_midnight?: boolean;
+  break_minutes?: number;
+  grace_late_minutes?: number;
+  grace_early_minutes?: number;
+  is_active?: boolean;
+}
+
+export type HrmScheduleStatus = "scheduled" | "completed" | "cancelled" | "swapped";
+
+export interface HrmSchedule {
+  id: string;
+  employee_id: string;
+  shift_id: string;
+  work_date: string;
+  scheduled_start: string;
+  scheduled_end: string;
+  status: HrmScheduleStatus;
+  source_schedule_id: string | null;
+  created_at: string;
+  updated_at: string;
+  employee_name: string;
+  employee_code: string | null;
+  employee_user_id: string;
+  shift_name: string;
+  shift_start_time: string;
+  shift_end_time: string;
+  crosses_midnight: boolean;
+  break_minutes: number;
+  grace_late_minutes: number;
+  grace_early_minutes: number;
+  notes?: string | null;
+  is_derived?: boolean;
+  source?: "explicit" | "weekly_pattern" | string;
+}
+
+export interface HrmResolvedSchedule {
+  scheduleId: string | null;
+  shiftId: string | null;
+  workDate: string;
+  scheduledStart: string;
+  scheduledEnd: string;
+  shiftName: string;
+  breakMinutes: number;
+  graceLateMinutes: number;
+  graceEarlyMinutes: number;
+  status: HrmScheduleStatus;
+  source: "explicit" | "weekly_pattern";
+  crossesMidnight: boolean;
+}
+
+export interface MySchedulesData {
+  from: string;
+  to: string;
+  schedules: HrmSchedule[];
+  pagination: PaginationMeta;
+  work_config?: HrmWorkConfig;
+}
+
+export interface ListSchedulesParams {
+  page?: number;
+  limit?: number;
+  from?: string;
+  to?: string;
+  employee_id?: string;
+  status?: HrmScheduleStatus | "";
+}
+
+export interface CreateSchedulePayload {
+  employee_id: string;
+  shift_id: string;
+  work_date: string;
+}
+
+export interface BulkSchedulePayload {
+  employee_ids: string[];
+  shift_id: string;
+  work_dates: string[];
+}
+
+export interface BulkScheduleResult {
+  created: number;
+  skipped?: Array<{ employee_id: string; work_date: string; reason?: string }>;
+}
+
+/* ------------------------------ Attendance ------------------------------ */
+
+export type HrmAttendanceStatus =
+  | "present"
+  | "late"
+  | "early_leave"
+  | "late_and_early"
+  | "half_day"
+  | "absent";
+
+export interface HrmAttendanceRecord {
+  id: string;
+  employee_id: string;
+  schedule_id: string | null;
+  work_date: string;
+  clock_in_at: string;
+  clock_out_at: string | null;
+  status: HrmAttendanceStatus;
+  late_minutes: number;
+  late_seconds: number;
+  early_leave_minutes: number;
+  early_leave_seconds: number;
+  overtime_minutes: number;
+  overtime_seconds: number;
+  worked_minutes: number;
+  worked_seconds: number;
+  source: "self" | "admin";
+  note: string | null;
+  created_at: string;
+  updated_at: string;
+  employee_name: string;
+  employee_code: string | null;
+  shift_name: string | null;
+}
+
+export interface ListAttendanceParams {
+  page?: number;
+  limit?: number;
+  from?: string;
+  to?: string;
+  employee_id?: string;
+  status?: HrmAttendanceStatus | "";
+}
+
+export interface CreateAttendancePayload {
+  employee_id: string;
+  work_date: string;
+  clock_in_at: string;
+  clock_out_at?: string | null;
+  status?: HrmAttendanceStatus;
+  note?: string | null;
+}
+
+export interface UpdateAttendancePayload {
+  clock_in_at?: string;
+  clock_out_at?: string | null;
+  status?: HrmAttendanceStatus;
+  note?: string | null;
+}
+
+/* ------------------------------- Holidays ------------------------------- */
+
+export interface HrmHoliday {
+  id: string;
+  holiday_date: string;
+  name: string;
+  is_paid: boolean;
+  note: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SpecialWorkingDay {
+  id: string;
+  work_date: string;
+  name: string;
+  note: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MyHolidaysData {
+  holidays: HrmHoliday[];
+  special_working_days?: SpecialWorkingDay[];
+}
+
+/* --------------------------------- Leave -------------------------------- */
+
+export interface HrmLeaveType {
+  id: string;
+  code: string;
+  name: string;
+  is_paid: boolean;
+  annual_quota_days: string | number;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface LeaveBalanceRow {
+  leave_type_id: string;
+  code: string;
+  name: string;
+  is_paid: boolean;
+  annual_quota_days: number;
+  balance_days: number;
+  pending_days: number;
+  available_days: number;
+}
+
+export type HrmLeaveStatus = "pending" | "approved" | "rejected" | "cancelled";
+
+export interface HrmLeaveRequest {
+  id: string;
+  employee_id: string;
+  leave_type_id: string;
+  start_date: string;
+  end_date: string;
+  total_days: string | number;
+  reason: string;
+  attachment_url: string | null;
+  status: HrmLeaveStatus;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  decision_note: string | null;
+  created_at: string;
+  updated_at: string;
+  employee_name: string;
+  employee_code: string | null;
+  employee_user_id: string;
+  employee_email: string;
+  leave_type_name: string;
+  leave_type_code: string;
+  is_paid: boolean;
+  annual_quota_days: string | number;
+  reviewer_name?: string | null;
+}
+
+export interface ListLeaveRequestsParams {
+  page?: number;
+  limit?: number;
+  employee_id?: string;
+  status?: HrmLeaveStatus | "";
+  from?: string;
+  to?: string;
+}
+
+export interface CreateLeaveRequestPayload {
+  leave_type_id: string;
+  start_date: string;
+  end_date: string;
+  reason: string;
+  attachment_url?: string | null;
+}
+
+export interface CreateAdminLeaveRequestPayload extends CreateLeaveRequestPayload {
+  employee_id: string;
+}
+
+export interface AdjustLeaveBalancePayload {
+  employee_id: string;
+  leave_type_id: string;
+  year: number;
+  days: number;
+  note: string;
+}
+
+export interface UpsertLeaveTypePayload {
+  code?: string;
+  name?: string;
+  is_paid?: boolean;
+  annual_quota_days?: number;
+  is_active?: boolean;
+}
+
+/* ----------------------------- Shift exchange --------------------------- */
+
+export type HrmShiftExchangeStatus =
+  | "pending_target"
+  | "pending_approval"
+  | "approved"
+  | "rejected"
+  | "cancelled"
+  | "expired";
+
+export interface HrmShiftExchange {
+  id: string;
+  requester_employee_id: string;
+  requester_schedule_id: string;
+  target_employee_id: string;
+  target_schedule_id: string;
+  status: HrmShiftExchangeStatus;
+  requester_note: string | null;
+  target_note: string | null;
+  approver_note: string | null;
+  target_responded_at: string | null;
+  approver_id: string | null;
+  approver_decided_at: string | null;
+  created_at: string;
+  updated_at: string;
+  requester_name: string;
+  requester_code: string | null;
+  requester_user_id: string;
+  target_name: string;
+  target_code: string | null;
+  target_user_id: string;
+  target_email: string;
+  requester_work_date: string;
+  target_work_date: string;
+  requester_shift_name: string;
+  target_shift_name: string;
+}
+
+export interface CreateShiftExchangePayload {
+  requester_schedule_id: string;
+  target_schedule_id: string;
+  target_employee_id: string;
+  requester_note?: string;
+}
+
+export interface ShiftExchangeTokenPreview {
+  request: HrmShiftExchange;
+  token_context: {
+    recipient_type: "target" | "approver";
+    expires_at: string;
+    request_status: HrmShiftExchangeStatus;
+  };
+}
+
+/* -------------------------------- Payroll ------------------------------- */
+
+export interface PayrollPolicy {
+  id: string;
+  version: number;
+  effective_from: string;
+  currency: string;
+  late_grace_minutes: number;
+  early_leave_grace_minutes: number;
+  late_penalty_amount: string | number;
+  early_leave_penalty_amount: string | number;
+  late_free_occurrences: number;
+  absence_penalty_multiplier: string | number;
+  unpaid_leave_penalty_multiplier: string | number;
+  overtime_multiplier: string | number;
+  weekly_off_days: number[];
+  standard_workday_minutes: number;
+  net_pay_floor_zero: boolean;
+  late_deduction_method: "per_minute" | "flat_per_occurrence";
+  notes: string | null;
+  created_at: string;
+}
+
+export interface CreatePayrollPolicyPayload {
+  effective_from: string;
+  currency?: string;
+  late_grace_minutes?: number;
+  early_leave_grace_minutes?: number;
+  late_penalty_amount?: number;
+  early_leave_penalty_amount?: number;
+  late_free_occurrences?: number;
+  absence_penalty_multiplier?: number;
+  unpaid_leave_penalty_multiplier?: number;
+  overtime_multiplier?: number;
+  weekly_off_days?: number[];
+  standard_workday_minutes?: number;
+  net_pay_floor_zero?: boolean;
+  late_deduction_method?: "per_minute" | "flat_per_occurrence";
+  notes?: string | null;
+}
+
+export type PayrollRunStatus = "draft" | "calculated" | "approved" | "paid" | "cancelled";
+
+export interface PayrollRun {
+  id: string;
+  period_year: number;
+  period_month: number;
+  period_start: string;
+  period_end: string;
+  pay_date: string;
+  policy_version_id: string;
+  status: PayrollRunStatus;
+  currency: string;
+  total_gross: string | number;
+  total_deductions: string | number;
+  total_net: string | number;
+  notes: string | null;
+  calculated_at: string | null;
+  approved_at: string | null;
+  paid_at: string | null;
+  created_at: string;
+  updated_at: string;
+  policy_version?: number;
+  item_count?: number | string;
+}
+
+export interface PayrollCalculationLateDeductionBreakdown {
+  method?: "per_minute" | "flat_per_occurrence" | string;
+  formula?: string;
+  monthlyGross?: number;
+  totalScheduledWorkingMinutes?: number;
+  scheduledDailyMinutes?: number;
+  standardWorkdays?: number;
+  graceLateMinutes?: number;
+  totalLateMinutes?: number;
+  totalLateSeconds?: number;
+  chargeableLateOccurrences?: number;
+  chargeableLateMinutes?: number;
+  chargeableLateSeconds?: number;
+  lateFreeOccurrences?: number;
+  latePenaltyAmount?: number;
+  amount?: number;
+}
+
+export interface PayrollCalculationWorkSchedule {
+  employmentType?: string | null;
+  workingDays?: number[] | null;
+  dailyWorkingMinutes?: number | null;
+  dailyWorkingMinutesSource?: "employee_shift" | "policy_default" | string;
+  shiftName?: string | null;
+  startTime?: string | null;
+  endTime?: string | null;
+  breakMinutes?: number | null;
+  source?: string | null;
+}
+
+export interface PayrollCalculationBreakdown {
+  periodStart?: string;
+  periodEnd?: string;
+  computedAt?: string;
+  policy?: Record<string, unknown>;
+  lateDeduction?: PayrollCalculationLateDeductionBreakdown;
+  workSchedule?: PayrollCalculationWorkSchedule;
+  salarySnapshot?: Record<string, unknown>;
+  rates?: {
+    dailyRate?: number;
+    perMinuteRate?: number;
+    overtimeMultiplier?: number;
+    [key: string]: unknown;
+  };
+  counts?: Record<string, unknown>;
+  amounts?: Record<string, unknown>;
+  days?: Record<string, unknown>;
+  [key: string]: unknown;
+}
+
+export interface PayrollItem {
+  id: string;
+  payroll_run_id: string;
+  employee_id: string;
+  employee_code: string | null;
+  employee_name: string;
+  department: string | null;
+  designation: string | null;
+  joined_at: string | null;
+  salary_revision_id: string | null;
+  currency: string;
+  basic_salary: string | number;
+  allowances_total: string | number;
+  gross_salary: string | number;
+  prorated_gross: string | number;
+  standard_workdays: number;
+  eligible_workdays: number;
+  scheduled_days: number;
+  present_days: string | number;
+  paid_leave_days: string | number;
+  unpaid_leave_days: string | number;
+  absent_days: string | number;
+  half_days: string | number;
+  holiday_days: number;
+  weekly_off_days: number;
+  unpaid_holiday_days: number;
+  late_count: number;
+  early_leave_count: number;
+  total_late_minutes: number;
+  total_early_minutes: number;
+  overtime_minutes: number;
+  overtime_pay: string | number;
+  late_deduction: string | number;
+  early_leave_deduction: string | number;
+  absence_deduction: string | number;
+  unpaid_leave_deduction: string | number;
+  half_day_deduction: string | number;
+  unpaid_holiday_deduction: string | number;
+  adjustments_addition: string | number;
+  adjustments_deduction: string | number;
+  total_deductions: string | number;
+  net_pay: string | number;
+  calculation_breakdown: PayrollCalculationBreakdown | null;
+  status: "draft" | "approved" | "paid" | "on_hold";
+  created_at: string;
+  updated_at: string;
+  payout_id: string | null;
+  payout_status: string | null;
+  payout_provider: string | null;
+  payout_reference: string | null;
+  payout_method: string | null;
+  payout_destination_masked: string | null;
+  payout_note: string | null;
+  payout_paid_at: string | null;
+  payout_created_at: string | null;
+}
+
+export interface EmployeePayslip extends PayrollItem {
+  period_year: number;
+  period_month: number;
+  period_start: string;
+  period_end: string;
+  pay_date: string;
+}
+
+export interface PayrollAdjustment {
+  id: string;
+  payroll_run_id: string;
+  employee_id: string;
+  kind: "addition" | "deduction";
+  label: string;
+  amount: string | number;
+  reason: string | null;
+  idempotency_key: string | null;
+  authorized_by: string | null;
+  created_by: string | null;
+  created_at: string;
+}
+
+export interface PayrollRunDetail {
+  run: PayrollRun;
+  policy: PayrollPolicy | null;
+  items: PayrollItem[];
+  adjustments: PayrollAdjustment[];
+  payouts: PayrollPayout[];
+}
+
+export interface ListPayrollRunsParams {
+  page?: number;
+  limit?: number;
+  year?: number;
+  status?: PayrollRunStatus | "";
+}
+
+export interface CreatePayrollRunPayload {
+  year: number;
+  month: number;
+  pay_date?: string;
+  policy_version_id?: string;
+  notes?: string | null;
+}
+
+export interface CreatePayrollAdjustmentPayload {
+  employee_id: string;
+  kind: "addition" | "deduction";
+  label: string;
+  amount: number;
+  reason?: string;
+  idempotency_key?: string;
+}
+
+/* -------------------------------- Payouts ------------------------------- */
+
+export interface PayoutProviderInfo {
+  code: string;
+  displayName: string;
+  description?: string;
+  manual?: boolean;
+  configured?: boolean;
+  [key: string]: unknown;
+}
+
+export interface PayrollPayout {
+  id: string;
+  payroll_item_id: string;
+  payroll_run_id: string;
+  employee_id: string;
+  amount: string | number;
+  currency: string;
+  provider: string;
+  status: "pending" | "paid" | "failed" | "cancelled";
+  idempotency_key: string;
+  provider_reference: string | null;
+  payment_method: string | null;
+  destination_masked: string | null;
+  note: string | null;
+  requested_by: string | null;
+  approved_by: string | null;
+  paid_at: string | null;
+  created_at: string;
+  updated_at: string;
+  employee_name?: string;
+  employee_code?: string | null;
+  employee_user_id?: string;
+  period_year?: number;
+  period_month?: number;
+  payroll_item_net_pay?: string | number;
+}
+
+export interface PayoutLedgerEntry {
+  id?: string | number;
+  entry_group?: string;
+  payout_id?: string;
+  account?: string;
+  direction?: "D" | "C" | string;
+  amount?: string | number;
+  currency?: string;
+  memo?: string | null;
+  created_at?: string;
+  [key: string]: unknown;
+}
+
+export interface PayoutDetail {
+  payout: PayrollPayout;
+  ledger: PayoutLedgerEntry[];
+}
+
+export interface ListPayoutsParams {
+  page?: number;
+  limit?: number;
+  payroll_run_id?: string;
+  employee_id?: string;
+  status?: "pending" | "paid" | "failed" | "cancelled" | "";
+}
+
+export interface CreatePayoutPayload {
+  payroll_item_id: string;
+  provider?: "manual" | "stripe";
+  destination_masked?: string;
+  stripe_account_id?: string;
+  note?: string;
+  idempotency_key?: string;
+}
+
+export interface SettlePayoutPayload {
+  provider_reference: string;
+  payment_method: string;
+  paid_at?: string;
+  note?: string;
+  destination_masked?: string;
+}
+
+/* ------------------------- Performance & Activity ----------------------- */
+
+export interface PerformanceRow {
+  employee_id: string;
+  employee_code: string | null;
+  full_name: string;
+  department: string | null;
+  designation: string | null;
+  status: string;
+  attendance_records: number;
+  scheduled_days: number;
+  present_days: number;
+  late_days: number;
+  early_leave_days: number;
+  late_and_early_days: number;
+  half_days: number;
+  absent_days: number;
+  total_late_minutes: number;
+  total_early_minutes: number;
+  overtime_minutes: number;
+  worked_minutes: number;
+  approved_leave_days: number;
+  score: number;
+  rank: number;
+  breakdown: {
+    attendance_rate: number;
+    punctuality_rate: number;
+    overtime_score: number;
+    weights: { attendance: number; punctuality: number; overtime: number };
+  };
+}
+
+export interface PerformanceScoringWeights {
+  attendance: number;
+  punctuality: number;
+  overtime: number;
+}
+
+export interface PerformanceScoringSettings {
+  attendance_weight: number;
+  punctuality_weight: number;
+  overtime_weight: number;
+  overtime_points_per_hour: number;
+  updated_at?: string | null;
+  updated_by?: string | null;
+}
+
+export interface PerformanceScoringInfo {
+  weights: PerformanceScoringWeights;
+  overtime_points_per_hour: number;
+  updated_at?: string | null;
+  formula?: string;
+}
+
+export interface PerformanceLeaderboard {
+  period: { from: string; to: string };
+  total_employees: number;
+  average_score: number;
+  scoring?: PerformanceScoringInfo;
+  leaderboard: PerformanceRow[];
+}
+
+export interface EmployeePerformanceResult {
+  period: { from: string; to: string };
+  employee_id?: string;
+  scoring?: Pick<PerformanceScoringInfo, "weights" | "overtime_points_per_hour">;
+  performance: PerformanceRow | null;
+}
+
+export interface ActivitySession {
+  id: string;
+  user_id: string;
+  employee_id: string | null;
+  login_at: string;
+  last_seen_at: string;
+  last_active_at: string | null;
+  active_seconds: number;
+  logout_at: string | null;
+  ended_reason: string | null;
+  ip_address: string | null;
+  user_agent: string | null;
+  duration_seconds?: number;
+  user_name?: string | null;
+  user_email?: string | null;
+  employee_name?: string | null;
+  employee_code?: string | null;
+}
+
+export interface ActivitySessionSummary {
+  total_sessions: number;
+  total_session_seconds: number;
+  total_active_seconds: number;
+  today_sessions: number;
+  today_session_seconds: number;
+  today_active_seconds: number;
+  open_sessions?: number;
+  today_active_users?: number;
+}
+
+export interface HrmActivityData {
+  logs: HrmAuditLog[];
+  sessions: ActivitySession[];
+  session_total: number;
+  session_summary: ActivitySessionSummary;
+  pagination: PaginationMeta;
+}
+
+export type MyActivityData = HrmActivityData;
+
+export interface HrmAuditLog {
+  id: number;
+  actor_user_id: string | null;
+  actor_employee_id: string | null;
+  actor_name: string | null;
+  actor_email: string | null;
+  action: string;
+  entity_type: string;
+  entity_id: string | null;
+  old_values: unknown;
+  new_values: unknown;
+  metadata: unknown;
+  ip_address: string | null;
+  user_agent: string | null;
+  created_at: string;
+}
+
+export interface HrmNotification {
+  id: string;
+  user_id: string;
+  type: string;
+  title: string;
+  body: string;
+  link: string | null;
+  read_at: string | null;
+  created_at: string;
+}
+
+export interface HrmNotificationListData {
+  notifications: HrmNotification[];
+  unread_count: number;
+}
+
+export interface AdminHrmDashboard {
+  date: string;
+  employees: {
+    total: number;
+    active: number;
+    on_leave: number;
+    terminated: number;
+    new_this_month: number;
+  };
+  attendance_today: {
+    clocked_in: number;
+    present_like: number;
+    late: number;
+    absent: number;
+    half_day: number;
+    open_clock_ins: number;
+  };
+  departments: Array<{ department: string; count: number }>;
+  pending_leave_requests: number;
+  pending_shift_exchanges: number;
+  upcoming_holidays: HrmHoliday[];
+  latest_payroll_runs: PayrollRun[];
+  recent_activity: HrmAuditLog[];
+  unread_notifications: number;
+}
+
+export interface EmployeeMonthlyAttendance {
+  total_records: number;
+  present_days: number;
+  late_days: number;
+  early_leave_days: number;
+  half_days: number;
+  absent_days: number;
+  total_late_minutes: number;
+  total_late_seconds?: number;
+  overtime_minutes: number;
+  worked_minutes: number;
+  worked_seconds?: number;
+}
+
+export interface EmployeeDashboardPerformance {
+  period: { from: string; to: string };
+  rank: number;
+  total_employees: number;
+  score: number;
+  breakdown: PerformanceRow["breakdown"];
+  scoring: Pick<PerformanceScoringInfo, "weights" | "overtime_points_per_hour"> | null;
+}
+
+export interface EmployeeDashboard {
+  date: string;
+  fiscal_year: number;
+  employee: HrmEmployeeDetail;
+  work_config?: HrmWorkConfig;
+  today_schedule?: HrmResolvedSchedule | null;
+  today_is_working_day?: boolean | null;
+  today_note?: string | null;
+  month_period?: { from: string; to: string };
+  monthly_attendance?: EmployeeMonthlyAttendance;
+  performance?: EmployeeDashboardPerformance | null;
+  salary_history?: SalaryRevision[];
+  current_salary?: SalaryRevision | null;
+  session_summary?: ActivitySessionSummary | null;
+  today_attendance: HrmAttendanceRecord | null;
+  upcoming_schedules: HrmSchedule[];
+  recent_attendance: HrmAttendanceRecord[];
+  leave_balances: LeaveBalanceRow[];
+  pending_leave_requests: number;
+  pending_shift_exchanges: number;
+  latest_payslip: EmployeePayslip | null;
+  latest_payslip_breakdown?: PayrollCalculationBreakdown | null;
+  payslip_count: number;
+  recent_activity: HrmAuditLog[];
+  unread_notifications: number;
+}
+
+export interface ColleagueSchedulesData {
+  employee: { id: string };
+  from: string;
+  to: string;
+  schedules: Array<{
+    id: string;
+    employee_id: string;
+    employee_name: string;
+    work_date: string;
+    shift_id: string;
+    shift_name: string;
+    scheduled_start: string;
+    scheduled_end: string;
+    status: string;
+  }>;
 }

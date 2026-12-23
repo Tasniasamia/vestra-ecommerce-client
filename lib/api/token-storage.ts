@@ -44,6 +44,18 @@ export function setStoredTokens(tokens: TokenTimers, role?: UserRole): void {
   emitAuthChange();
 }
 
+/** Re-sync the role/access session cookies from live server auth state. */
+export function syncStoredSessionCookies(role: UserRole): void {
+  if (typeof window === "undefined") return;
+  const tokens = getStoredTokens();
+  if (!tokens?.accessToken) return;
+  setAuthSessionCookies({
+    accessToken: tokens.accessToken,
+    role,
+    maxAgeSeconds: tokens.refreshTokenExpiresIn || 7 * 24 * 60 * 60,
+  });
+}
+
 export function clearStoredTokens(): void {
   if (typeof window === "undefined") return;
   window.localStorage.removeItem(STORAGE_KEY);

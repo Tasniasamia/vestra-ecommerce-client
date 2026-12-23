@@ -9,6 +9,7 @@ import {
   getStoredTokens,
   isRefreshTokenExpired,
   setStoredTokens,
+  syncStoredSessionCookies,
 } from "@/lib/api/token-storage";
 import type {
   ApiResponse,
@@ -36,10 +37,15 @@ export function useMe(enabled = true) {
     queryKey: queryKeys.auth.me(),
     queryFn: async () => {
       const { data } = await apiClient.get<ApiResponse<MeResponseData>>(API_ENDPOINTS.auth.me);
+      // Keep the proxy role cookie and live server role/permissions in sync.
+      syncStoredSessionCookies(data.data.user.role);
       return data.data;
     },
     enabled: enabled && hasSession,
     retry: false,
+    staleTime: 0,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: true,
   });
 }
 

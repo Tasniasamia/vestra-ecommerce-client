@@ -145,8 +145,13 @@ export default function Navbar({ bagCount }: NavbarProps) {
   const isAuthenticated = Boolean(user);
 
   const dashboardHref = getRoleHomePath(user?.role);
-  const profileHref = user?.role === "admin" ? "/admin/profile" : "/user/profile";
-  const ordersHref = user?.role === "admin" ? null : "/user/orders";
+  const profileHref =
+    user?.role === "admin"
+      ? "/admin/profile"
+      : user?.role === "employee"
+        ? "/employee/profile"
+        : "/user/profile";
+  const ordersHref = user?.role === "customer" ? "/user/orders" : null;
 
   const isActive = (href: string) =>
     href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);

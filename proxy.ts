@@ -56,20 +56,49 @@ export function proxy(request: NextRequest) {
   const hasPaymentFlow = Boolean(request.cookies.get(AUTH_COOKIES.paymentFlow)?.value);
 
   const isAdmin = role === "admin";
+  const isEmployee = role === "employee";
   const isRegularUser = role === "customer" || role === "user";
+  const isEmployeeHrmPath =
+    pathname === "/admin/employees" ||
+    pathname.startsWith("/admin/employees/") ||
+    pathname === "/admin/hrm" ||
+    pathname.startsWith("/admin/hrm/");
 
-  // 1. Admin routes — strictly admin only
+  // 1. Admin routes — admin, plus employee accounts granted HRM workspace routes.
+  //    Fine-grained HRM permissions are enforced by the API and the HRM navigation.
   if (pathname === "/admin" || pathname.startsWith("/admin/")) {
     if (!isAuthenticated) {
       return redirectTo(request, `/login?next=${encodeURIComponent(pathname)}`);
     }
-    if (!isAdmin) {
+    if (!isAdmin && !(isEmployee && isEmployeeHrmPath)) {
       return redirectTo(request, getRoleHomePath(role));
     }
     return NextResponse.next();
   }
 
-  // 2. User routes — strictly regular users (customer/user) only; admin cannot enter
+  // 2. Employee self-service routes — strictly employee role
+  if (pathname === "/employee" || pathname.startsWith("/employee/")) {
+    if (!isAuthenticated) {
+      return redirectTo(request, `/login?next=${encodeURIComponent(pathname + search)}`);
+    }
+    if (!isEmployee) {
+      return redirectTo(request, getRoleHomePath(role));
+    }
+    return NextResponse.next();
+  }
+
+  // 2b. Secure shift-exchange email link landing — any authenticated account
+  if (pathname === "/shift-exchange/respond") {
+    if (!isAuthenticated) {
+      return redirectTo(
+        request,
+        `/login?next=${encodeURIComponent(pathname + search)}`,
+      );
+    }
+    return NextResponse.next();
+  }
+
+  // 2c. User routes — strictly regular users (customer/user) only; admin cannot enter
   if (pathname === "/user" || pathname.startsWith("/user/")) {
     if (!isAuthenticated) {
       return redirectTo(request, `/login?next=${encodeURIComponent(pathname + search)}`);
@@ -115,6 +144,9 @@ export function proxy(request: NextRequest) {
     if (isAdmin) {
       return redirectTo(request, "/admin");
     }
+    if (isEmployee) {
+      return redirectTo(request, getRoleHomePath(role));
+    }
     if (!isPaymentResultPath && !hasPaymentFlow) {
       return redirectTo(request, getRoleHomePath(role));
     }
@@ -135,8 +167,10 @@ export function proxy(request: NextRequest) {
 export const config = {
   matcher: [
     "/admin/:path*",
+    "/employee/:path*",
     "/user/:path*",
     "/payment/:path*",
+    "/shift-exchange/:path*",
     "/verify-otp",
     "/reset-password",
     "/update-password",
