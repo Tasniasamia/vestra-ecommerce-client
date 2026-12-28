@@ -1,5 +1,7 @@
 "use client";
 
+import { PermissionGate } from "@/components/hrm/PermissionGate";
+
 import { useState } from "react";
 import { Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -10,7 +12,7 @@ import { useDeleteMedia, useMediaList } from "@/hooks/api/use-media";
 import { getApiErrorMessage } from "@/lib/api/client";
 import type { MediaType } from "@/lib/api/types";
 
-export default function AdminMediaPage() {
+function AdminMediaPageContent() {
   const [typeFilter, setTypeFilter] = useState<MediaType | "">("");
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(12);
@@ -149,5 +151,14 @@ export default function AdminMediaPage() {
         )}
       </div>
     </div>
+  );
+}
+
+
+export default function AdminMediaPage() {
+  return (
+    <PermissionGate moduleKey="products">
+      <AdminMediaPageContent />
+    </PermissionGate>
   );
 }

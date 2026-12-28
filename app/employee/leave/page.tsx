@@ -95,6 +95,8 @@ function EmployeeLeavePageContent() {
     leave_type_id: "",
     start_date: todayDhakaDate(),
     end_date: todayDhakaDate(),
+    is_partial_day: false,
+    partial_hours: "",
     reason: "",
   });
 
@@ -112,13 +114,25 @@ function EmployeeLeavePageContent() {
       toast.error("Select a leave type.");
       return;
     }
-    if (!form.start_date || !form.end_date) {
-      toast.error("Start and end dates are required.");
+    if (!form.start_date) {
+      toast.error("Please choose a date.");
       return;
     }
-    if (form.end_date < form.start_date) {
-      toast.error("End date must be on or after the start date.");
-      return;
+    if (form.is_partial_day) {
+      const hours = Number(form.partial_hours);
+      if (!form.partial_hours.trim() || !Number.isFinite(hours) || hours <= 0 || hours > 8) {
+        toast.error("Enter partial hours greater than 0 and up to the 8-hour workday.");
+        return;
+      }
+    } else {
+      if (!form.end_date) {
+        toast.error("Start and end dates are required.");
+        return;
+      }
+      if (form.end_date < form.start_date) {
+        toast.error("End date must be on or after the start date.");
+        return;
+      }
     }
     if (!form.reason.trim()) {
       toast.error("Please provide a reason for your leave request.");
@@ -128,7 +142,9 @@ function EmployeeLeavePageContent() {
       {
         leave_type_id: form.leave_type_id,
         start_date: form.start_date,
-        end_date: form.end_date,
+        end_date: form.is_partial_day ? form.start_date : form.end_date,
+        is_partial_day: form.is_partial_day,
+        ...(form.is_partial_day ? { partial_hours: Number(form.partial_hours) } : {}),
         reason: form.reason.trim(),
       },
       {
@@ -138,6 +154,8 @@ function EmployeeLeavePageContent() {
             leave_type_id: "",
             start_date: todayDhakaDate(),
             end_date: todayDhakaDate(),
+            is_partial_day: false,
+            partial_hours: "",
             reason: "",
           });
           setPage(1);
@@ -246,29 +264,83 @@ function EmployeeLeavePageContent() {
                 })}
               </select>
             </Field>
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="Start date" required>
-                <input
-                  type="date"
-                  value={form.start_date}
-                  onChange={(e) => setForm({ ...form, start_date: e.target.value })}
-                  className={inputClass}
-                />
-              </Field>
-              <Field label="End date" required>
-                <input
-                  type="date"
-                  value={form.end_date}
-                  min={form.start_date}
-                  onChange={(e) => setForm({ ...form, end_date: e.target.value })}
-                  className={inputClass}
-                />
-              </Field>
-            </div>
+            {form.is_partial_day ? (
+              <div className="grid grid-cols-2 gap-3">
+                <Field label="Date" required>
+                  <input
+                    type="date"
+                    value={form.start_date}
+                    onChange={(e) =>
+                      setForm({ ...form, start_date: e.target.value, end_date: e.target.value })
+                    }
+                    className={inputClass}
+                  />
+                </Field>
+                <Field label="Partial hours" required>
+                  <input
+                    type="number"
+                    min="0.25"
+                    max="8"
+                    step="0.5"
+                    value={form.partial_hours}
+                    onChange={(e) => setForm({ ...form, partial_hours: e.target.value })}
+                    className={inputClass}
+                    placeholder="e.g. 4"
+                  />
+                </Field>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-3">
+                <Field label="Start date" required>
+                  <input
+                    type="date"
+                    value={form.start_date}
+                    onChange={(e) => setForm({ ...form, start_date: e.target.value })}
+                    className={inputClass}
+                  />
+                </Field>
+                <Field label="End date" required>
+                  <input
+                    type="date"
+                    value={form.end_date}
+                    min={form.start_date}
+                    onChange={(e) => setForm({ ...form, end_date: e.target.value })}
+                    className={inputClass}
+                  />
+                </Field>
+              </div>
+            )}
+            <label className="flex cursor-pointer items-start gap-2 text-xs text-ink">
+              <input
+                type="checkbox"
+                checked={form.is_partial_day}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setForm({
+                    ...form,
+                    is_partial_day: checked,
+                    end_date: checked ? form.start_date : form.end_date,
+                    partial_hours: checked ? form.partial_hours || "4" : "",
+                  });
+                }}
+                className="mt-0.5 size-3.5 cursor-pointer accent-ink"
+              />
+              <span>
+                Partial day
+                <span className="block text-[11px] text-muted">
+                  Single date only. Attendance is not marked as full-day leave; unpaid leave
+                  deducts only the approved partial hours in payroll.
+                </span>
+              </span>
+            </label>
             <div className="rounded-lg bg-nav/50 px-3 py-2.5 text-xs">
               <div className="flex items-center justify-between">
                 <span className="text-muted">Requested duration</span>
-                <span className="font-semibold text-ink">{requestedDays} calendar day(s)</span>
+                <span className="font-semibold text-ink">
+                  {form.is_partial_day
+                    ? `${Number(form.partial_hours || 0)} hour(s) · ${formatDays(Number(form.partial_hours || 0) / 8)} day(s)`
+                    : `${requestedDays} calendar day(s)`}
+                </span>
               </div>
               {selectedBalance ? (
                 <p className="mt-1 text-[11px] text-muted">
@@ -381,6 +453,11 @@ function EmployeeLeavePageContent() {
                         </td>
                         <td className={`${tableCellClass()} text-xs font-medium text-ink tabular-nums`}>
                           {formatDays(req.total_days)}
+                          {req.is_partial_day ? (
+                            <p className="text-[10px] font-normal text-muted">
+                              {Number(req.partial_hours ?? 0)}h partial
+                            </p>
+                          ) : null}
                         </td>
                         <td className={tableCellClass()}>
                           <Badge tone={statusTone(req.status)}>{humanize(req.status)}</Badge>

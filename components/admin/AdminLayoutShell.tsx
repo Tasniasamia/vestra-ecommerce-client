@@ -10,6 +10,7 @@ import {
   Banknote,
   BookOpen,
   Boxes,
+  Building2,
   CalendarDays,
   CalendarOff,
   ChevronDown,
@@ -46,7 +47,7 @@ import { PreferenceSwitchers } from "@/components/i18n/PreferenceSwitchers";
 import { ActivityHeartbeat } from "@/components/hrm/ActivityHeartbeat";
 import { NotificationMenu } from "@/components/hrm/NotificationMenu";
 import { useLogout, useMe } from "@/hooks/api/use-auth";
-import { hasPermission } from "@/lib/hrm-permissions";
+import { hasPermission, listPermittedEcommerceSections } from "@/lib/hrm-permissions";
 import type { HrmModuleKey } from "@/lib/api/types";
 import { cn } from "@/lib/utils";
 
@@ -87,6 +88,13 @@ const HRM_WORKSPACE_ITEMS: NavGroupItem[] = [
     label: "Employees",
     href: "/admin/hrm/employees",
     icon: UserCog,
+    permission: "hrm_employees",
+  },
+  {
+    id: "hrm-departments",
+    label: "Departments",
+    href: "/admin/hrm/departments",
+    icon: Building2,
     permission: "hrm_employees",
   },
   {
@@ -206,6 +214,12 @@ const ADMIN_NAV_SECTIONS: NavSection[] = [
             icon: UserCog,
             permission: "hrm_employees",
           },
+          {
+            label: "Departments",
+            href: "/admin/hrm/departments",
+            icon: Building2,
+            permission: "hrm_employees",
+          },
         ],
       },
     ],
@@ -241,6 +255,18 @@ const ADMIN_NAV_SECTIONS: NavSection[] = [
     ],
   },
 ];
+
+const ECOMMERCE_SECTION_ICONS: Partial<Record<HrmModuleKey, typeof LayoutDashboard>> = {
+  products: Package,
+  categories: Layers,
+  looks: Sparkles,
+  orders: ShoppingBag,
+  payment_methods: CreditCard,
+  pages: FileText,
+  site_settings: Settings,
+  faqs: HelpCircle,
+  contacts: Mail,
+};
 
 function getInitials(name?: string) {
   if (!name) return "AD";
@@ -336,6 +362,18 @@ export function AdminLayoutShell({ children }: { children: ReactNode }) {
         ],
       },
     ];
+    const permittedEcommerce = listPermittedEcommerceSections(role, permissions).map(
+      (section): NavGroupItem => ({
+        id: `ecommerce-${section.module_key}`,
+        label: section.label,
+        href: section.href,
+        icon: ECOMMERCE_SECTION_ICONS[section.module_key] ?? Boxes,
+        permission: section.module_key,
+      }),
+    );
+    if (permittedEcommerce.length > 0) {
+      sections.push({ title: "Store Management", items: permittedEcommerce });
+    }
     if (permitted.length > 0) {
       sections.push({ title: "HRM Workspace", items: permitted });
     }

@@ -38,6 +38,15 @@ import {
 } from "@/components/hrm/ui";
 
 const MODULE_LABELS: Record<string, string> = {
+  products: "Products",
+  categories: "Categories",
+  looks: "Looks",
+  orders: "Orders",
+  payment_methods: "Payment Methods",
+  pages: "Pages",
+  site_settings: "Site Settings",
+  faqs: "FAQs",
+  contacts: "Contacts",
   hrm_dashboard: "HRM Dashboard",
   hrm_employees: "Employees",
   hrm_schedules: "Shifts & Schedules",
@@ -158,6 +167,11 @@ function EmployeeProfilePageContent() {
               icon={MapPin}
               label="Work location"
               value={employee.work_location ?? "—"}
+            />
+            <InfoRow
+              icon={MapPin}
+              label="Present address"
+              value={employee.present_address ?? "—"}
             />
             <InfoRow
               icon={CalendarDays}

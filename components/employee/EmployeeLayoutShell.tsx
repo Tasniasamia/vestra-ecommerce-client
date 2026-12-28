@@ -14,10 +14,19 @@ import {
   CalendarOff,
   ChevronDown,
   Clock,
+  CreditCard,
+  FileText,
+  HelpCircle,
+  Layers,
   LayoutDashboard,
   LogOut,
+  Mail,
   Menu,
+  Package,
+  Settings,
   ShieldCheck,
+  ShoppingBag,
+  Sparkles,
   Trophy,
   User as UserIcon,
   UserCog,
@@ -27,7 +36,10 @@ import {
 import { ActivityHeartbeat } from "@/components/hrm/ActivityHeartbeat";
 import { NotificationMenu } from "@/components/hrm/NotificationMenu";
 import { useLogout, useMe } from "@/hooks/api/use-auth";
-import { listPermittedHrmSections } from "@/lib/hrm-permissions";
+import {
+  listPermittedEcommerceSections,
+  listPermittedHrmSections,
+} from "@/lib/hrm-permissions";
 import type { HrmModuleKey } from "@/lib/api/types";
 import { cn } from "@/lib/utils";
 
@@ -51,6 +63,15 @@ const EMPLOYEE_NAV_ITEMS: EmployeeNavItem[] = [
 ];
 
 const HRM_SECTION_ICONS: Partial<Record<HrmModuleKey, typeof LayoutDashboard>> = {
+  products: Package,
+  categories: Layers,
+  looks: Sparkles,
+  orders: ShoppingBag,
+  payment_methods: CreditCard,
+  pages: FileText,
+  site_settings: Settings,
+  faqs: HelpCircle,
+  contacts: Mail,
   hrm_dashboard: LayoutDashboard,
   hrm_employees: UserCog,
   hrm_schedules: CalendarDays,
@@ -146,7 +167,9 @@ export function EmployeeLayoutShell({ children }: { children: ReactNode }) {
     });
   };
 
+  const permittedEcommerceSections = listPermittedEcommerceSections(role, permissions);
   const permittedHrmSections = listPermittedHrmSections(role, permissions);
+  const permittedStaffSections = [...permittedEcommerceSections, ...permittedHrmSections];
 
   const renderSidebarContent = () => (
     <div className="flex h-full flex-col bg-ink text-white">
@@ -204,13 +227,13 @@ export function EmployeeLayoutShell({ children }: { children: ReactNode }) {
           </ul>
         </div>
 
-        {permittedHrmSections.length > 0 ? (
+        {permittedStaffSections.length > 0 ? (
           <div>
             <p className="mb-2 px-3 text-[10px] font-semibold tracking-[0.16em] text-white/40 uppercase">
               Staff Tools
             </p>
             <ul className="space-y-1">
-              {permittedHrmSections.map((section) => {
+              {permittedStaffSections.map((section) => {
                 const Icon = hrmSectionIcon(section.label, section.module_key);
                 const active = isPathActive(pathname, section.href, section.exact);
                 return (

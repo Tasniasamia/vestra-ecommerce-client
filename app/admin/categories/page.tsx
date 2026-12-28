@@ -1,5 +1,7 @@
 "use client";
 
+import { PermissionGate } from "@/components/hrm/PermissionGate";
+
 import { Suspense, useState, type FormEvent } from "react";
 import { Loader2, Pencil, Plus, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
@@ -386,8 +388,10 @@ function AdminCategoriesFallback() {
 
 export default function AdminCategoriesPage() {
   return (
-    <Suspense fallback={<AdminCategoriesFallback />}>
-      <AdminCategoriesContent />
-    </Suspense>
+    <PermissionGate moduleKey="categories">
+      <Suspense fallback={<AdminCategoriesFallback />}>
+        <AdminCategoriesContent />
+      </Suspense>
+    </PermissionGate>
   );
 }

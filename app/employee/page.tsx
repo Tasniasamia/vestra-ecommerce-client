@@ -24,6 +24,11 @@ import {
   useClockOut,
   useEmployeeDashboard,
 } from "@/hooks/api/use-hrm";
+import { useMe } from "@/hooks/api/use-auth";
+import {
+  listPermittedEcommerceSections,
+  listPermittedHrmSections,
+} from "@/lib/hrm-permissions";
 import { getApiErrorMessage } from "@/lib/api/client";
 import {
   formatDate,
@@ -51,8 +56,13 @@ import {
 
 function EmployeeDashboardPageContent() {
   const { data, isLoading, isError, error, refetch } = useEmployeeDashboard();
+  const { data: meData } = useMe();
   const clockIn = useClockIn();
   const clockOut = useClockOut();
+  const staffSections = [
+    ...listPermittedEcommerceSections(meData?.user?.role, meData?.permissions),
+    ...listPermittedHrmSections(meData?.user?.role, meData?.permissions),
+  ];
 
   if (isLoading) return <PageLoader label="Loading your dashboard..." />;
   if (isError || !data) {
@@ -873,6 +883,24 @@ function EmployeeDashboardPageContent() {
           )}
         </Card>
       </div>
+
+      {staffSections.length > 0 ? (
+        <Card
+          title="Staff Workspace"
+          description="Admin-assigned modules you are permitted to open and manage."
+        >
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            {staffSections.map((section) => (
+              <QuickLink
+                key={section.href}
+                href={section.href}
+                label={section.label}
+                icon={ArrowRight}
+              />
+            ))}
+          </div>
+        </Card>
+      ) : null}
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         <QuickLink href="/employee/leave" label="Leave & Holidays" icon={CalendarOff} />

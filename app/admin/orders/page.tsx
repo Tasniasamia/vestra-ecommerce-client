@@ -1,5 +1,7 @@
 "use client";
 
+import { PermissionGate } from "@/components/hrm/PermissionGate";
+
 import { Fragment, Suspense, useState } from "react";
 import {
   AlertCircle,
@@ -500,8 +502,10 @@ function AdminOrdersContent() {
 
 export default function AdminOrdersPage() {
   return (
-    <Suspense fallback={<AdminOrdersSkeleton />}>
-      <AdminOrdersContent />
-    </Suspense>
+    <PermissionGate moduleKey="orders">
+      <Suspense fallback={<AdminOrdersSkeleton />}>
+        <AdminOrdersContent />
+      </Suspense>
+    </PermissionGate>
   );
 }

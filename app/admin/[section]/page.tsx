@@ -1,9 +1,25 @@
 import Link from "next/link";
 import { ArrowLeft, Layers } from "lucide-react";
+import { PermissionGate } from "@/components/hrm/PermissionGate";
+import type { HrmModuleKey } from "@/lib/api/types";
 
 // Dynamic fallback params are unknown at build time, so route hooks like
 // `usePathname()` in the layout chrome cannot resolve during prerender.
 export const instant = false;
+
+const SECTION_MODULE_KEYS: Record<string, HrmModuleKey> = {
+  categories: "categories",
+  looks: "looks",
+  products: "products",
+  orders: "orders",
+  payment: "orders",
+  "payment-methods": "payment_methods",
+  employees: "hrm_employees",
+  pages: "pages",
+  faqs: "faqs",
+  contacts: "contacts",
+  settings: "site_settings",
+};
 
 const MODULE_META: Record<string, { group: string; title: string; description: string }> = {
   categories: {
@@ -74,8 +90,10 @@ export default async function AdminModulePage({
     title: section.replace(/-/g, " "),
     description: "This module workspace is ready to be connected to its backend API.",
   };
+  const moduleKey = SECTION_MODULE_KEYS[section] ?? "site_settings";
 
   return (
+    <PermissionGate moduleKey={moduleKey}>
     <div className="rounded-xl border border-ink/8 bg-white p-6 shadow-[0_6px_24px_rgba(24,34,45,0.04)] sm:p-8">
       <div className="border-b border-border pb-5">
         <p className="text-[0.68rem] font-medium tracking-[0.18em] text-muted uppercase">
@@ -106,5 +124,6 @@ export default async function AdminModulePage({
         </Link>
       </div>
     </div>
+    </PermissionGate>
   );
 }

@@ -22,6 +22,7 @@ import {
 import { toast } from "sonner";
 import {
   useAddSalaryRevision,
+  useHrmDepartments,
   useHrmEmployee,
   useHrmShifts,
   useReplaceEmployeePermissions,
@@ -92,6 +93,7 @@ interface ProfileForm {
   termination_date: string;
   employment_type: HrmEmploymentType;
   work_location: string;
+  present_address: string;
   work: WorkConfigFormValue;
 }
 
@@ -141,6 +143,8 @@ function EmployeeDetailContent({ id }: { id: string }) {
   const { data: shiftsData } = useHrmShifts();
   const shifts = shiftsData?.shifts ?? [];
   const updateMutation = useUpdateEmployee();
+  const { data: deptData } = useHrmDepartments();
+  const departments = deptData?.departments ?? [];
   const revisionMutation = useAddSalaryRevision(id);
   const permissionsMutation = useReplaceEmployeePermissions(id);
 
@@ -204,6 +208,7 @@ function EmployeeDetailContent({ id }: { id: string }) {
       termination_date: employee.termination_date ? employee.termination_date.slice(0, 10) : "",
       employment_type: employee.employment_type,
       work_location: employee.work_location ?? "",
+      present_address: employee.present_address ?? "",
       work: workConfigFormFromEmployee(employee),
     });
     setProfileOpen(true);
@@ -232,6 +237,7 @@ function EmployeeDetailContent({ id }: { id: string }) {
           termination_date: profile.termination_date || null,
           employment_type: profile.employment_type,
           work_location: profile.work_location.trim() || null,
+          present_address: profile.present_address.trim() || null,
           ...workConfigPayload(profile.work),
         },
       },
@@ -466,6 +472,11 @@ function EmployeeDetailContent({ id }: { id: string }) {
             <InfoRow icon={Briefcase} label="Department" value={employee.department || "—"} />
             <InfoRow icon={Briefcase} label="Designation" value={employee.designation || "—"} />
             <InfoRow icon={MapPin} label="Work Location" value={employee.work_location || "—"} />
+            <InfoRow
+              icon={MapPin}
+              label="Present Address"
+              value={employee.present_address || "—"}
+            />
             <InfoRow icon={CalendarDays} label="Joined" value={formatDate(employee.joined_at)} />
             <InfoRow icon={CalendarDays} label="Termination Date" value={formatDate(employee.termination_date)} />
             <InfoRow
@@ -774,12 +785,20 @@ function EmployeeDetailContent({ id }: { id: string }) {
                 className={inputClass}
               />
             </Field>
-            <Field label="Department">
-              <input
-                value={profile.department}
-                onChange={(e) => setProfile({ ...profile, department: e.target.value })}
-                className={inputClass}
-              />
+            <Field label="Department" hint="Pick a configured department or type a new one.">
+              <>
+                <input
+                  value={profile.department}
+                  onChange={(e) => setProfile({ ...profile, department: e.target.value })}
+                  className={inputClass}
+                  list="detail-department-options"
+                />
+                <datalist id="detail-department-options">
+                  {departments.map((d) => (
+                    <option key={d.id} value={d.name} />
+                  ))}
+                </datalist>
+              </>
             </Field>
             <Field label="Designation">
               <input
@@ -841,6 +860,15 @@ function EmployeeDetailContent({ id }: { id: string }) {
                 value={profile.work_location}
                 onChange={(e) => setProfile({ ...profile, work_location: e.target.value })}
                 className={inputClass}
+              />
+            </Field>
+            <Field label="Present address" className="sm:col-span-2">
+              <textarea
+                rows={2}
+                value={profile.present_address}
+                onChange={(e) => setProfile({ ...profile, present_address: e.target.value })}
+                className={inputClass}
+                placeholder="Current residential address"
               />
             </Field>
             <div className="sm:col-span-2">

@@ -1,5 +1,7 @@
 "use client";
 
+import { PermissionGate } from "@/components/hrm/PermissionGate";
+
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { ArrowRight, Check, Plus, Star, Trash2 } from "lucide-react";
@@ -14,7 +16,7 @@ import {
 } from "@/hooks/api/use-i18n";
 import { getApiErrorMessage } from "@/lib/api/client";
 
-export default function AdminLanguagesPage() {
+function AdminLanguagesPageContent() {
   const { data: languages = [], isLoading } = useLanguages(false);
 
   const createLang = useCreateLanguage();
@@ -228,5 +230,14 @@ export default function AdminLanguagesPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+
+export default function AdminLanguagesPage() {
+  return (
+    <PermissionGate moduleKey="site_settings">
+      <AdminLanguagesPageContent />
+    </PermissionGate>
   );
 }

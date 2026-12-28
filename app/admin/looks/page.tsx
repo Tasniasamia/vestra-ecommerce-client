@@ -1,5 +1,7 @@
 "use client";
 
+import { PermissionGate } from "@/components/hrm/PermissionGate";
+
 import { Suspense, useMemo, useState } from "react";
 import {
   Image as ImageIcon,
@@ -703,8 +705,10 @@ function AdminLooksFallback() {
 
 export default function AdminLooksPage() {
   return (
-    <Suspense fallback={<AdminLooksFallback />}>
-      <AdminLooksContent />
-    </Suspense>
+    <PermissionGate moduleKey="looks">
+      <Suspense fallback={<AdminLooksFallback />}>
+        <AdminLooksContent />
+      </Suspense>
+    </PermissionGate>
   );
 }

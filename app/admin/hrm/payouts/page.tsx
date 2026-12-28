@@ -10,12 +10,14 @@ import {
   Plus,
   ReceiptText,
   ShieldCheck,
+  Trash2,
   Wallet,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
   useCancelPayout,
   useCreatePayout,
+  useDeletePayout,
   useHrmPayrollRun,
   useHrmPayrollRuns,
   usePayoutDetail,
@@ -23,7 +25,7 @@ import {
   usePayouts,
   useSettlePayout,
 } from "@/hooks/api/use-hrm";
-import { useHrmCan } from "@/hooks/use-hrm-can";
+import { useHrmCan, useHrmRole } from "@/hooks/use-hrm-can";
 import { getApiErrorMessage } from "@/lib/api/client";
 import {
   formatDateTime,
@@ -65,6 +67,10 @@ const PAYMENT_METHODS = [
 function PayoutsContent() {
   const canCreate = useHrmCan("hrm_payments", "create");
   const canUpdate = useHrmCan("hrm_payments", "update");
+  const { role } = useHrmRole();
+  const canDeletePermission = useHrmCan("hrm_payments", "delete");
+  // Deleting payouts is admin-only; employees never see the delete action.
+  const canDelete = role === "admin" && canDeletePermission;
   const [tab, setTab] = useState("payouts");
 
   /* ------------------------------- Filters ------------------------------ */
@@ -100,6 +106,8 @@ function PayoutsContent() {
   const createPayout = useCreatePayout();
   const settlePayout = useSettlePayout();
   const cancelPayout = useCancelPayout();
+  const deletePayout = useDeletePayout();
+  const [deleteTarget, setDeleteTarget] = useState<PayrollPayout | null>(null);
 
   /* ---------------------------- Create payout --------------------------- */
   const [createOpen, setCreateOpen] = useState(false);
@@ -253,6 +261,22 @@ function PayoutsContent() {
         onError: (err) => toast.error(getApiErrorMessage(err)),
       },
     );
+  };
+
+  const confirmDeletePayout = () => {
+    if (!deleteTarget) return;
+    deletePayout.mutate(deleteTarget.id, {
+      onSuccess: (data) => {
+        toast.success(
+          data.result.mode === "archived"
+            ? "This payout has a completed payment or ledger entries, so it was archived to preserve the payment audit trail instead of being erased."
+            : "Payout was permanently deleted.",
+        );
+        setDeleteTarget(null);
+        if (detailId === deleteTarget.id) setDetailId(null);
+      },
+      onError: (err) => toast.error(getApiErrorMessage(err)),
+    });
   };
 
   const pendingCount = payouts.filter((p) => p.status === "pending").length;
@@ -442,11 +466,20 @@ function PayoutsContent() {
                                 type="button"
                                 onClick={() => handleCancel(p)}
                                 disabled={cancelPayout.isPending}
-                                className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-red-200 bg-red-50 px-2 py-1 text-[11px] font-medium text-red-600 hover:bg-red-100 disabled:opacity-50"
+                                className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-700 hover:bg-amber-100 disabled:opacity-50"
                               >
                                 <CircleSlash className="size-3" /> Cancel
                               </button>
                             </>
+                          ) : null}
+                          {canDelete ? (
+                            <button
+                              type="button"
+                              onClick={() => setDeleteTarget(p)}
+                              className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-red-200 bg-red-50 px-2 py-1 text-[11px] font-medium text-red-600 hover:bg-red-100"
+                            >
+                              <Trash2 className="size-3" /> Delete
+                            </button>
                           ) : null}
                         </div>
                       </td>
@@ -838,6 +871,56 @@ function PayoutsContent() {
             </div>
           </div>
         )}
+      </Modal>
+
+      {/* Delete payout confirmation modal */}
+      <Modal
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        title="Delete Payout"
+        description={
+          deleteTarget
+            ? `Delete the ${formatMoney(deleteTarget.amount, deleteTarget.currency)} payout for ${deleteTarget.employee_name ?? "this employee"}?`
+            : undefined
+        }
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setDeleteTarget(null)}
+              className="cursor-pointer rounded-lg border border-ink/15 bg-white px-4 py-2 text-sm font-medium text-ink hover:bg-nav"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={confirmDeletePayout}
+              disabled={deletePayout.isPending}
+              className="cursor-pointer rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-60"
+            >
+              {deletePayout.isPending ? "Deleting..." : "Delete Payout"}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-2.5 text-xs leading-relaxed text-muted">
+          <ul className="list-disc space-y-1.5 pl-4">
+            <li>
+              If the payout is marked <span className="font-medium text-ink">paid</span> or has
+              ledger entries, it is <span className="font-medium text-ink">archived</span> instead
+              of permanently erased. The payment ledger and audit trail stay intact, while the
+              payout disappears from active payout lists and totals.
+            </li>
+            <li>
+              Pending, failed, cancelled or unpaid payouts with no ledger entries are permanently
+              deleted. A pending payout is cancelled with its provider (when applicable) before
+              deletion.
+            </li>
+            <li>
+              The payroll run, employee profile and payroll history are not deleted.
+            </li>
+          </ul>
+        </div>
       </Modal>
     </div>
   );

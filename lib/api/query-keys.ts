@@ -159,6 +159,11 @@ export const queryKeys = {
       directory: () => [...queryKeys.hrm.employees.all(), "directory"] as const,
       detail: (id: string) => [...queryKeys.hrm.employees.all(), "detail", id] as const,
     },
+    departments: {
+      all: () => [...queryKeys.hrm.all, "departments"] as const,
+      list: (includeInactive = false) =>
+        [...queryKeys.hrm.departments.all(), { includeInactive }] as const,
+    },
     shifts: {
       all: () => [...queryKeys.hrm.all, "shifts"] as const,
       list: (activeOnly = false) =>

@@ -1,5 +1,7 @@
 "use client";
 
+import { PermissionGate } from "@/components/hrm/PermissionGate";
+
 import { Suspense, useMemo, useState } from "react";
 import Link from "next/link";
 import {
@@ -1319,8 +1321,10 @@ function AdminProductsFallback() {
 
 export default function AdminProductsPage() {
   return (
-    <Suspense fallback={<AdminProductsFallback />}>
-      <AdminProductsContent />
-    </Suspense>
+    <PermissionGate moduleKey="products">
+      <Suspense fallback={<AdminProductsFallback />}>
+        <AdminProductsContent />
+      </Suspense>
+    </PermissionGate>
   );
 }

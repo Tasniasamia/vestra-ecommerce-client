@@ -1,5 +1,7 @@
 "use client";
 
+import { PermissionGate } from "@/components/hrm/PermissionGate";
+
 import { useState, type FormEvent } from "react";
 import { Check, Plus, Star, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -13,7 +15,7 @@ import {
 } from "@/hooks/api/use-i18n";
 import { getApiErrorMessage } from "@/lib/api/client";
 
-export default function AdminCurrenciesPage() {
+function AdminCurrenciesPageContent() {
   const { data: currencies = [], isLoading } = useCurrencies();
   const createCurrency = useCreateCurrency();
   const updateCurrency = useUpdateCurrency();
@@ -233,5 +235,14 @@ export default function AdminCurrenciesPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+
+export default function AdminCurrenciesPage() {
+  return (
+    <PermissionGate moduleKey="site_settings">
+      <AdminCurrenciesPageContent />
+    </PermissionGate>
   );
 }

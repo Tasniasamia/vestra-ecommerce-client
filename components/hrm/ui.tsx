@@ -144,7 +144,7 @@ export function statusTone(status?: string | null): BadgeTone {
     case "approved":
     case "paid":
     case "present":
-    case "scheduled":
+    case "assigned":
     case "completed":
       return "success";
     case "pending":

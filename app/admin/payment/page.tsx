@@ -1,5 +1,7 @@
 "use client";
 
+import { PermissionGate } from "@/components/hrm/PermissionGate";
+
 import { Suspense } from "react";
 import {
   AlertCircle,
@@ -451,8 +453,10 @@ function AdminPaymentContent() {
 
 export default function AdminPaymentPage() {
   return (
-    <Suspense fallback={<AdminPaymentSkeleton />}>
-      <AdminPaymentContent />
-    </Suspense>
+    <PermissionGate moduleKey="orders">
+      <Suspense fallback={<AdminPaymentSkeleton />}>
+        <AdminPaymentContent />
+      </Suspense>
+    </PermissionGate>
   );
 }

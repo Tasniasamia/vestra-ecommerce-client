@@ -124,6 +124,19 @@ const HRM_MODULE_PATHS: Partial<Record<HrmModuleKey, string>> = {
   hrm_activity: "/admin/hrm/activity",
 };
 
+/** Storefront/e-commerce modules linked to their admin workspace routes. */
+const ECOMMERCE_MODULE_PATHS: Partial<Record<HrmModuleKey, string>> = {
+  products: "/admin/products",
+  categories: "/admin/categories",
+  looks: "/admin/looks",
+  orders: "/admin/orders",
+  payment_methods: "/admin/payment-methods",
+  pages: "/admin/pages",
+  site_settings: "/admin/settings",
+  faqs: "/admin/faqs",
+  contacts: "/admin/contacts",
+};
+
 export function firstPermittedHrmPath(
   role: UserRole | string | null | undefined,
   permissions: EmployeePermission[] | undefined | null,
@@ -163,10 +176,34 @@ export function listPermittedHrmSections(
     if (m.module_key === "hrm_employees") {
       out.push({
         module_key: m.module_key,
+        label: "Departments",
+        href: "/admin/hrm/departments",
+      });
+      out.push({
+        module_key: m.module_key,
         label: "Roles & Permissions",
         href: "/admin/hrm/roles",
       });
     }
+  }
+  return out;
+}
+
+/** Ordered list of storefront/e-commerce admin sections the signed-in employee may open. */
+export function listPermittedEcommerceSections(
+  role: UserRole | string | null | undefined,
+  permissions: EmployeePermission[] | undefined | null,
+): PermittedHrmSection[] {
+  const out: PermittedHrmSection[] = [];
+  for (const m of ECOMMERCE_PERMISSION_MODULES) {
+    if (!hasPermission(role, permissions, m.module_key, "view")) continue;
+    const href = ECOMMERCE_MODULE_PATHS[m.module_key];
+    if (!href) continue;
+    out.push({
+      module_key: m.module_key,
+      label: m.label,
+      href,
+    });
   }
   return out;
 }

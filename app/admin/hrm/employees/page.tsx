@@ -2,11 +2,13 @@
 
 import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Eye, Plus, Search, Trash2, UserCog, Users } from "lucide-react";
+import { Building2, Eye, Plus, Search, Trash2, UserCog, Users, Wand2 } from "lucide-react";
 import { toast } from "sonner";
 import {
   useCreateEmployee,
   useDeleteEmployee,
+  useGenerateEmployeeCode,
+  useHrmDepartments,
   useHrmEmployees,
   useHrmShifts,
 } from "@/hooks/api/use-hrm";
@@ -59,6 +61,7 @@ interface EmployeeFormState {
   employment_type: HrmEmploymentType;
   status: HrmEmployeeStatus;
   work_location: string;
+  present_address: string;
   work: WorkConfigFormValue;
   basic_salary: string;
   house_rent_allowance: string;
@@ -83,6 +86,7 @@ function defaultForm(assignedShiftId = ""): EmployeeFormState {
     employment_type: "full_time",
     status: "active",
     work_location: "",
+    present_address: "",
     work: emptyWorkConfigForm(assignedShiftId),
     basic_salary: "",
     house_rent_allowance: "0",
@@ -139,6 +143,19 @@ function EmployeesContent() {
 
   const [createOpen, setCreateOpen] = useState(false);
   const [form, setForm] = useState<EmployeeFormState>(() => defaultForm());
+  const { data: deptData } = useHrmDepartments();
+  const departments = deptData?.departments ?? [];
+  const generateCode = useGenerateEmployeeCode();
+
+  const handleGenerateCode = () => {
+    generateCode.mutate(undefined, {
+      onSuccess: (result) => {
+        setField("employee_code", result.employee_code);
+        toast.success(`Generated employee code ${result.employee_code}`);
+      },
+      onError: (err) => toast.error(getApiErrorMessage(err)),
+    });
+  };
 
   const employees = data?.employees ?? [];
   const pagination = data?.pagination;
@@ -199,6 +216,9 @@ function EmployeesContent() {
       employment_type: form.employment_type,
       status: form.status,
       ...(form.work_location.trim() ? { work_location: form.work_location.trim() } : {}),
+      ...(form.present_address.trim()
+        ? { present_address: form.present_address.trim() }
+        : {}),
       ...workConfigPayload(form.work),
       basic_salary: Number(form.basic_salary || 0),
       house_rent_allowance: Number(form.house_rent_allowance || 0),
@@ -246,16 +266,25 @@ function EmployeesContent() {
         title="Employees"
         description="Create employee accounts, link existing users, manage profiles, compensation history and granular permissions."
         actions={
-          canCreate ? (
-            <button
-              type="button"
-              onClick={openCreate}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-ink px-3.5 py-2 text-sm font-medium text-white transition-colors hover:bg-ink/90"
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href="/admin/hrm/departments"
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-ink/15 bg-white px-3.5 py-2 text-sm font-medium text-ink hover:bg-nav"
             >
-              <Plus className="size-4" />
-              Add Employee
-            </button>
-          ) : null
+              <Building2 className="size-4" />
+              Departments
+            </Link>
+            {canCreate ? (
+              <button
+                type="button"
+                onClick={openCreate}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-ink px-3.5 py-2 text-sm font-medium text-white transition-colors hover:bg-ink/90"
+              >
+                <Plus className="size-4" />
+                Add Employee
+              </button>
+            ) : null}
+          </div>
         }
       />
 
@@ -583,21 +612,46 @@ function EmployeesContent() {
           )}
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Field label="Employee code" hint="Leave empty to auto-generate.">
-              <input
-                value={form.employee_code}
-                onChange={(e) => setField("employee_code", e.target.value)}
-                className={inputClass}
-                placeholder="EMP-001"
-              />
+            <Field
+              label="Employee code"
+              hint="Leave empty to auto-generate on save, or generate a code now."
+            >
+              <div className="flex items-center gap-2">
+                <input
+                  value={form.employee_code}
+                  onChange={(e) => setField("employee_code", e.target.value)}
+                  className={inputClass}
+                  placeholder="EMP-001"
+                />
+                <button
+                  type="button"
+                  onClick={handleGenerateCode}
+                  disabled={generateCode.isPending}
+                  className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-ink/15 bg-white px-3 py-2 text-xs font-medium text-ink hover:bg-nav disabled:opacity-60"
+                >
+                  <Wand2 className="size-3.5" />
+                  {generateCode.isPending ? "Generating..." : "Generate"}
+                </button>
+              </div>
             </Field>
-            <Field label="Department">
-              <input
-                value={form.department}
-                onChange={(e) => setField("department", e.target.value)}
-                className={inputClass}
-                placeholder="e.g. Operations"
-              />
+            <Field
+              label="Department"
+              hint="Choose a configured department or type a new one; it is added to Departments automatically."
+            >
+              <>
+                <input
+                  value={form.department}
+                  onChange={(e) => setField("department", e.target.value)}
+                  className={inputClass}
+                  placeholder="e.g. Operations"
+                  list="employee-department-options"
+                />
+                <datalist id="employee-department-options">
+                  {departments.map((d) => (
+                    <option key={d.id} value={d.name} />
+                  ))}
+                </datalist>
+              </>
             </Field>
             <Field label="Designation">
               <input
@@ -649,6 +703,15 @@ function EmployeesContent() {
                 onChange={(e) => setField("work_location", e.target.value)}
                 className={inputClass}
                 placeholder="e.g. Dhaka Flagship Store"
+              />
+            </Field>
+            <Field label="Present address" className="sm:col-span-2">
+              <textarea
+                rows={2}
+                value={form.present_address}
+                onChange={(e) => setField("present_address", e.target.value)}
+                className={inputClass}
+                placeholder="Current residential address"
               />
             </Field>
           </div>

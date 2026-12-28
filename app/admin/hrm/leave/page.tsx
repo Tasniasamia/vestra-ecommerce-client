@@ -126,6 +126,8 @@ function LeaveContent() {
     leave_type_id: "",
     start_date: todayDhakaDate(),
     end_date: todayDhakaDate(),
+    is_partial_day: false,
+    partial_hours: "",
     reason: "",
     attachment_url: "",
   });
@@ -178,6 +180,8 @@ function LeaveContent() {
       leave_type_id: leaveTypes.find((t) => t.is_active)?.id ?? "",
       start_date: todayDhakaDate(),
       end_date: todayDhakaDate(),
+      is_partial_day: false,
+      partial_hours: "",
       reason: "",
       attachment_url: "",
     });
@@ -189,7 +193,22 @@ function LeaveContent() {
       toast.error("Employee and leave type are required.");
       return;
     }
-    if (!createForm.start_date || !createForm.end_date || createForm.end_date < createForm.start_date) {
+    if (!createForm.start_date) {
+      toast.error("Choose the leave date.");
+      return;
+    }
+    if (createForm.is_partial_day) {
+      const hours = Number(createForm.partial_hours);
+      if (
+        !createForm.partial_hours.trim() ||
+        !Number.isFinite(hours) ||
+        hours <= 0 ||
+        hours > 8
+      ) {
+        toast.error("Enter partial hours greater than 0 and up to the 8-hour workday.");
+        return;
+      }
+    } else if (!createForm.end_date || createForm.end_date < createForm.start_date) {
       toast.error("Enter a valid date range.");
       return;
     }
@@ -202,7 +221,9 @@ function LeaveContent() {
         employee_id: createForm.employee_id,
         leave_type_id: createForm.leave_type_id,
         start_date: createForm.start_date,
-        end_date: createForm.end_date,
+        end_date: createForm.is_partial_day ? createForm.start_date : createForm.end_date,
+        is_partial_day: createForm.is_partial_day,
+        ...(createForm.is_partial_day ? { partial_hours: Number(createForm.partial_hours) } : {}),
         reason: createForm.reason.trim(),
         ...(createForm.attachment_url.trim()
           ? { attachment_url: createForm.attachment_url.trim() }
@@ -710,12 +731,19 @@ function LeaveContent() {
                       </td>
                       <td className="px-4 py-3">
                         <p className="text-xs font-medium text-ink">{r.leave_type_name}</p>
-                        <Badge tone={r.is_paid ? "success" : "warning"} className="mt-1">
-                          {r.is_paid ? "Paid" : "Unpaid"}
-                        </Badge>
+                        <div className="mt-1 flex flex-wrap items-center gap-1">
+                          <Badge tone={r.is_paid ? "success" : "warning"}>
+                            {r.is_paid ? "Paid" : "Unpaid"}
+                          </Badge>
+                          {r.is_partial_day ? (
+                            <Badge tone="info">{Number(r.partial_hours ?? 0)}h partial</Badge>
+                          ) : null}
+                        </div>
                       </td>
                       <td className="px-4 py-3 text-xs text-ink whitespace-nowrap">
-                        {formatDate(r.start_date)} → {formatDate(r.end_date)}
+                        {r.start_date === r.end_date
+                          ? formatDate(r.start_date)
+                          : `${formatDate(r.start_date)} → ${formatDate(r.end_date)}`}
                       </td>
                       <td className="px-4 py-3 text-right text-xs font-semibold text-ink tabular-nums">
                         {formatDays(r.total_days)}
@@ -1245,7 +1273,15 @@ function LeaveContent() {
         title={reviewTarget?.decision === "approve" ? "Approve Leave Request" : "Reject Leave Request"}
         description={
           reviewTarget
-            ? `${reviewTarget.request.employee_name} · ${reviewTarget.request.leave_type_name} · ${formatDate(reviewTarget.request.start_date)} → ${formatDate(reviewTarget.request.end_date)} (${formatDays(reviewTarget.request.total_days)} days)`
+            ? `${reviewTarget.request.employee_name} · ${reviewTarget.request.leave_type_name} · ${
+                reviewTarget.request.start_date === reviewTarget.request.end_date
+                  ? formatDate(reviewTarget.request.start_date)
+                  : `${formatDate(reviewTarget.request.start_date)} → ${formatDate(reviewTarget.request.end_date)}`
+              } (${
+                reviewTarget.request.is_partial_day
+                  ? `${Number(reviewTarget.request.partial_hours ?? 0)}h partial · ${formatDays(reviewTarget.request.total_days)} day(s)`
+                  : `${formatDays(reviewTarget.request.total_days)} days`
+              })`
             : undefined
         }
         footer={
@@ -1282,12 +1318,23 @@ function LeaveContent() {
             <p className="mt-1">{reviewTarget?.request.reason}</p>
           </div>
           {reviewTarget?.decision === "approve" ? (
-            <p className="text-xs text-muted">
-              Approving deducts {formatDays(reviewTarget.request.total_days)} day(s) from the
-              employee's {reviewTarget.request.leave_type_name} balance for{" "}
-              {reviewTarget.request.start_date.slice(0, 4)} and marks working days in the range as
-              approved leave in attendance (skipping holidays and weekly off days).
-            </p>
+            reviewTarget.request.is_partial_day ? (
+              <p className="text-xs text-muted">
+                Approving deducts {formatDays(reviewTarget.request.total_days)} day(s) (
+                {Number(reviewTarget.request.partial_hours ?? 0)} partial hours) from the employee&apos;s{" "}
+                {reviewTarget.request.leave_type_name} balance for{" "}
+                {reviewTarget.request.start_date.slice(0, 4)}. Partial-day leave is not marked as
+                full-day leave in attendance; for unpaid leave, payroll deducts only the approved
+                partial hours.
+              </p>
+            ) : (
+              <p className="text-xs text-muted">
+                Approving deducts {formatDays(reviewTarget.request.total_days)} day(s) from the
+                employee&apos;s {reviewTarget.request.leave_type_name} balance for{" "}
+                {reviewTarget.request.start_date.slice(0, 4)} and marks working days in the range
+                as approved leave in attendance (skipping holidays and weekly off days).
+              </p>
+            )
           ) : null}
           <Field label="Decision note (optional)">
             <textarea
@@ -1359,22 +1406,69 @@ function LeaveContent() {
                 ))}
             </select>
           </Field>
-          <Field label="Start date" required>
+          <Field label={createForm.is_partial_day ? "Date" : "Start date"} required>
             <input
               type="date"
               value={createForm.start_date}
-              onChange={(e) => setCreateForm({ ...createForm, start_date: e.target.value })}
+              onChange={(e) =>
+                setCreateForm({
+                  ...createForm,
+                  start_date: e.target.value,
+                  ...(createForm.is_partial_day ? { end_date: e.target.value } : {}),
+                })
+              }
               className={inputClass}
             />
           </Field>
-          <Field label="End date" required>
-            <input
-              type="date"
-              value={createForm.end_date}
-              onChange={(e) => setCreateForm({ ...createForm, end_date: e.target.value })}
-              className={inputClass}
-            />
-          </Field>
+          {createForm.is_partial_day ? (
+            <Field label="Partial hours" required>
+              <input
+                type="number"
+                min="0.25"
+                max="8"
+                step="0.5"
+                value={createForm.partial_hours}
+                onChange={(e) => setCreateForm({ ...createForm, partial_hours: e.target.value })}
+                className={inputClass}
+                placeholder="e.g. 4"
+              />
+            </Field>
+          ) : (
+            <Field label="End date" required>
+              <input
+                type="date"
+                min={createForm.start_date}
+                value={createForm.end_date}
+                onChange={(e) => setCreateForm({ ...createForm, end_date: e.target.value })}
+                className={inputClass}
+              />
+            </Field>
+          )}
+          <div className="sm:col-span-2">
+            <label className="flex cursor-pointer items-start gap-2 text-xs text-ink">
+              <input
+                type="checkbox"
+                checked={createForm.is_partial_day}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setCreateForm({
+                    ...createForm,
+                    is_partial_day: checked,
+                    end_date: checked ? createForm.start_date : createForm.end_date,
+                    partial_hours: checked ? createForm.partial_hours || "4" : "",
+                  });
+                }}
+                className="mt-0.5 size-3.5 cursor-pointer accent-ink"
+              />
+              <span>
+                Partial day
+                <span className="block text-[11px] text-muted">
+                  Single date only. Attendance is not marked as full-day leave; unpaid leave
+                  deducts only the approved partial hours in payroll.
+                </span>
+              </span>
+            </label>
+          </div>
           <Field label="Reason" required className="sm:col-span-2">
             <textarea
               rows={2}

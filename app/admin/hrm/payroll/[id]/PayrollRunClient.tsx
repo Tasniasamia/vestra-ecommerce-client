@@ -2,6 +2,7 @@
 
 import { Suspense, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   BadgeDollarSign,
@@ -25,10 +26,11 @@ import {
   useCancelPayrollRun,
   useCreatePayout,
   useDeletePayrollAdjustment,
+  useDeletePayrollRun,
   useHrmPayrollRun,
   useSettlePayout,
 } from "@/hooks/api/use-hrm";
-import { useHrmCan } from "@/hooks/use-hrm-can";
+import { useHrmCan, useHrmRole } from "@/hooks/use-hrm-can";
 import { getApiErrorMessage } from "@/lib/api/client";
 import {
   formatDate,
@@ -74,15 +76,22 @@ const PAYMENT_METHODS = [
 ];
 
 function PayrollRunContent({ id }: { id: string }) {
+  const router = useRouter();
   const { data, isLoading, isError, error, refetch } = useHrmPayrollRun(id);
   const canCreate = useHrmCan("hrm_payroll", "create");
   const canUpdate = useHrmCan("hrm_payroll", "update");
+  const { role } = useHrmRole();
+  const canDeletePermission = useHrmCan("hrm_payroll", "delete");
+  // Deleting payroll runs is admin-only; employees never see the delete action.
+  const canDelete = role === "admin" && canDeletePermission;
   const canPay = useHrmCan("hrm_payments", "create");
   const canSettle = useHrmCan("hrm_payments", "update");
 
   const calculateMutation = useCalculatePayrollRun();
   const approveMutation = useApprovePayrollRun();
   const cancelMutation = useCancelPayrollRun();
+  const deleteRun = useDeletePayrollRun();
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const addAdjustment = useAddPayrollAdjustment(id);
   const deleteAdjustment = useDeletePayrollAdjustment(id);
   const createPayout = useCreatePayout();
@@ -201,6 +210,21 @@ function PayrollRunContent({ id }: { id: string }) {
     if (!window.confirm("Cancel this payroll run? This is blocked once active payouts exist.")) return;
     cancelMutation.mutate(id, {
       onSuccess: () => toast.success("Payroll run cancelled."),
+      onError: (err) => toast.error(getApiErrorMessage(err)),
+    });
+  };
+
+  const handleDeleteRun = () => {
+    deleteRun.mutate(id, {
+      onSuccess: (data) => {
+        toast.success(
+          data.result.mode === "archived"
+            ? "Payroll run has completed payments, so it was archived to preserve the payment ledger and audit trail."
+            : "Payroll run and its draft items/adjustments were deleted.",
+        );
+        setDeleteOpen(false);
+        router.push("/admin/hrm/payroll");
+      },
       onError: (err) => toast.error(getApiErrorMessage(err)),
     });
   };
@@ -355,6 +379,16 @@ function PayrollRunContent({ id }: { id: string }) {
               >
                 <CircleSlash className="size-4" />
                 {cancelMutation.isPending ? "Cancelling..." : "Cancel Run"}
+              </button>
+            ) : null}
+            {canDelete ? (
+              <button
+                type="button"
+                onClick={() => setDeleteOpen(true)}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-red-300 bg-white px-3.5 py-2 text-sm font-medium text-red-700 hover:bg-red-50"
+              >
+                <Trash2 className="size-4" />
+                Delete Run
               </button>
             ) : null}
           </>
@@ -1036,6 +1070,53 @@ function PayrollRunContent({ id }: { id: string }) {
               className={inputClass}
             />
           </Field>
+        </div>
+      </Modal>
+
+      {/* Delete run confirmation modal */}
+      <Modal
+        open={deleteOpen}
+        onClose={() => setDeleteOpen(false)}
+        title="Delete Payroll Run"
+        description={`Delete the payroll run for ${monthLabel(run.period_year, run.period_month)}?`}
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setDeleteOpen(false)}
+              className="cursor-pointer rounded-lg border border-ink/15 bg-white px-4 py-2 text-sm font-medium text-ink hover:bg-nav"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleDeleteRun}
+              disabled={deleteRun.isPending}
+              className="cursor-pointer rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-60"
+            >
+              {deleteRun.isPending ? "Deleting..." : "Delete Payroll Run"}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-2.5 text-xs leading-relaxed text-muted">
+          <ul className="list-disc space-y-1.5 pl-4">
+            <li>
+              If any payout for this run has a completed payment, the run is{" "}
+              <span className="font-medium text-ink">archived</span> instead of erased so the
+              payment ledger and audit trail remain intact. It will disappear from payroll lists,
+              payslips and active payouts.
+            </li>
+            <li>
+              If no completed payment exists, the run is{" "}
+              <span className="font-medium text-ink">permanently deleted</span> with its items and
+              adjustments, and any pending payouts are cancelled first.
+            </li>
+            <li>
+              Employee profiles, salary history, attendance, leave and shift records are never
+              deleted.
+            </li>
+          </ul>
         </div>
       </Modal>
     </div>

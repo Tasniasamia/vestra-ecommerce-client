@@ -1,5 +1,7 @@
 "use client";
 
+import { PermissionGate } from "@/components/hrm/PermissionGate";
+
 import { useState, type FormEvent } from "react";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -24,7 +26,7 @@ const empty = {
   enable: true,
 };
 
-export default function AdminCouponsPage() {
+function AdminCouponsPageContent() {
   const { data: coupons = [], isLoading } = useCoupons(true);
   const createMut = useCreateCoupon();
   const updateMut = useUpdateCoupon();
@@ -307,5 +309,13 @@ export default function AdminCouponsPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+export default function AdminCouponsPage() {
+  return (
+    <PermissionGate moduleKey="orders">
+      <AdminCouponsPageContent />
+    </PermissionGate>
   );
 }

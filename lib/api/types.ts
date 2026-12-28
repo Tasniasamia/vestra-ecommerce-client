@@ -1177,10 +1177,22 @@ export interface HrmEmployeeRecord {
   schedule_break_minutes?: number | null;
   schedule_crosses_midnight?: boolean | null;
   work_location: string | null;
+  present_address?: string | null;
   created_by: string | null;
   updated_by: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface HrmDepartment {
+  id: string;
+  name: string;
+  description: string | null;
+  is_active: boolean;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+  employee_count?: number;
 }
 
 export interface HrmEmployeeRow extends HrmEmployeeRecord {
@@ -1277,6 +1289,7 @@ export interface CreateEmployeePayload {
   status?: HrmEmployeeStatus;
   employment_type?: HrmEmploymentType;
   work_location?: string;
+  present_address?: string;
   assigned_shift_id?: string | null;
   working_days?: number[] | null;
   schedule_start_time?: string | null;
@@ -1294,6 +1307,7 @@ export interface UpdateEmployeePayload {
   termination_date?: string | null;
   employment_type?: HrmEmploymentType;
   work_location?: string | null;
+  present_address?: string | null;
   assigned_shift_id?: string | null;
   working_days?: number[] | null;
   schedule_start_time?: string | null;
@@ -1347,7 +1361,7 @@ export interface CreateShiftPayload {
   is_active?: boolean;
 }
 
-export type HrmScheduleStatus = "scheduled" | "completed" | "cancelled" | "swapped";
+export type HrmScheduleStatus = "assigned" | "completed" | "cancelled" | "swapped";
 
 export interface HrmSchedule {
   id: string;
@@ -1543,6 +1557,8 @@ export interface HrmLeaveRequest {
   start_date: string;
   end_date: string;
   total_days: string | number;
+  is_partial_day?: boolean;
+  partial_hours?: string | number | null;
   reason: string;
   attachment_url: string | null;
   status: HrmLeaveStatus;
@@ -1575,6 +1591,8 @@ export interface CreateLeaveRequestPayload {
   leave_type_id: string;
   start_date: string;
   end_date: string;
+  is_partial_day?: boolean;
+  partial_hours?: number | null;
   reason: string;
   attachment_url?: string | null;
 }

@@ -1,5 +1,7 @@
 "use client";
 
+import { PermissionGate } from "@/components/hrm/PermissionGate";
+
 import { useState } from "react";
 import {
   CheckCircle2,
@@ -100,7 +102,7 @@ function splitLinesOrCommas(text: string): string[] {
     .filter(Boolean);
 }
 
-export default function AdminImageStandardsPage() {
+function AdminImageStandardsPageContent() {
   const { localize } = usePreferences();
   const { data: standards = [], isLoading } = useImageStandards();
   const { data: categories = [] } = useCategories(true);
@@ -665,5 +667,14 @@ export default function AdminImageStandardsPage() {
         )}
       </div>
     </div>
+  );
+}
+
+
+export default function AdminImageStandardsPage() {
+  return (
+    <PermissionGate moduleKey="products">
+      <AdminImageStandardsPageContent />
+    </PermissionGate>
   );
 }

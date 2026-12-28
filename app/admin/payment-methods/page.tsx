@@ -1,5 +1,7 @@
 "use client";
 
+import { PermissionGate } from "@/components/hrm/PermissionGate";
+
 import { useState, type FormEvent } from "react";
 import { Eye, EyeOff, Pencil, Plus, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
@@ -23,7 +25,7 @@ const CREDENTIAL_PRESETS: Record<string, string[]> = {
   cod: ["note"],
 };
 
-export default function AdminPaymentMethodsPage() {
+function AdminPaymentMethodsPageContent() {
   const { data: methods = [], isLoading } = usePaymentMethods(true);
   const createMutation = useCreatePaymentMethod();
   const updateMutation = useUpdatePaymentMethod();
@@ -360,5 +362,14 @@ export default function AdminPaymentMethodsPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+
+export default function AdminPaymentMethodsPage() {
+  return (
+    <PermissionGate moduleKey="payment_methods">
+      <AdminPaymentMethodsPageContent />
+    </PermissionGate>
   );
 }

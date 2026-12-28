@@ -10,15 +10,17 @@ import {
   Plus,
   Settings2,
   ShieldCheck,
+  Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
   useCreatePayrollPolicy,
   useCreatePayrollRun,
+  useDeletePayrollRun,
   useHrmPayrollPolicies,
   useHrmPayrollRuns,
 } from "@/hooks/api/use-hrm";
-import { useHrmCan } from "@/hooks/use-hrm-can";
+import { useHrmCan, useHrmRole } from "@/hooks/use-hrm-can";
 import { getApiErrorMessage } from "@/lib/api/client";
 import {
   currentYear,
@@ -29,6 +31,7 @@ import {
 } from "@/lib/hrm-format";
 import type {
   CreatePayrollPolicyPayload,
+  PayrollRun,
   PayrollRunStatus,
 } from "@/lib/api/types";
 import { PermissionGate } from "@/components/hrm/PermissionGate";
@@ -98,6 +101,10 @@ const defaultPolicyForm = (): PolicyForm => ({
 
 function PayrollContent() {
   const canCreate = useHrmCan("hrm_payroll", "create");
+  const { role } = useHrmRole();
+  const canDeletePermission = useHrmCan("hrm_payroll", "delete");
+  // Deleting payroll runs is admin-only; employees never see the delete action.
+  const canDelete = role === "admin" && canDeletePermission;
   const [tab, setTab] = useState("runs");
 
   /* -------------------------------- Runs -------------------------------- */
@@ -124,6 +131,24 @@ function PayrollContent() {
 
   const createRun = useCreatePayrollRun();
   const createPolicy = useCreatePayrollPolicy();
+  const deleteRun = useDeletePayrollRun();
+
+  const [deleteTarget, setDeleteTarget] = useState<PayrollRun | null>(null);
+
+  const confirmDeleteRun = () => {
+    if (!deleteTarget) return;
+    deleteRun.mutate(deleteTarget.id, {
+      onSuccess: (data) => {
+        toast.success(
+          data.result.mode === "archived"
+            ? "This payroll run has completed payments, so it was archived to preserve the payment audit trail. It no longer appears in active payroll or payouts."
+            : "Payroll run and its draft items/adjustments were deleted.",
+        );
+        setDeleteTarget(null);
+      },
+      onError: (err) => toast.error(getApiErrorMessage(err)),
+    });
+  };
 
   const [runOpen, setRunOpen] = useState(false);
   const [runForm, setRunForm] = useState({
@@ -402,12 +427,23 @@ function PayrollContent() {
                         {formatMoney(run.total_net, run.currency)}
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <Link
-                          href={`/admin/hrm/payroll/${run.id}`}
-                          className="inline-flex items-center gap-1 rounded-md border border-ink/12 px-2.5 py-1.5 text-xs font-medium text-ink hover:bg-nav"
-                        >
-                          Open <ArrowUpRight className="size-3" />
-                        </Link>
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <Link
+                            href={`/admin/hrm/payroll/${run.id}`}
+                            className="inline-flex items-center gap-1 rounded-md border border-ink/12 px-2.5 py-1.5 text-xs font-medium text-ink hover:bg-nav"
+                          >
+                            Open <ArrowUpRight className="size-3" />
+                          </Link>
+                          {canDelete ? (
+                            <button
+                              type="button"
+                              onClick={() => setDeleteTarget(run)}
+                              className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-red-200 bg-red-50 px-2 py-1.5 text-xs font-medium text-red-600 hover:bg-red-100"
+                            >
+                              <Trash2 className="size-3" /> Delete
+                            </button>
+                          ) : null}
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -860,6 +896,58 @@ function PayrollContent() {
               placeholder="Explain what changed in this policy version"
             />
           </Field>
+        </div>
+      </Modal>
+
+      {/* Delete payroll run confirmation modal */}
+      <Modal
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        title="Delete Payroll Run"
+        description={
+          deleteTarget
+            ? `Delete the payroll run for ${monthLabel(deleteTarget.period_year, deleteTarget.period_month)}?`
+            : undefined
+        }
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setDeleteTarget(null)}
+              className="cursor-pointer rounded-lg border border-ink/15 bg-white px-4 py-2 text-sm font-medium text-ink hover:bg-nav"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={confirmDeleteRun}
+              disabled={deleteRun.isPending}
+              className="cursor-pointer rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-60"
+            >
+              {deleteRun.isPending ? "Deleting..." : "Delete Payroll Run"}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-2.5 text-xs leading-relaxed text-muted">
+          <p>This action checks the run&apos;s payment state before deleting:</p>
+          <ul className="list-disc space-y-1.5 pl-4">
+            <li>
+              If any payout for this run has a completed payment, the run is{" "}
+              <span className="font-medium text-ink">archived</span> instead of erased so the
+              payment ledger and audit trail stay intact. It will no longer appear in payroll
+              lists, payslips or active payouts.
+            </li>
+            <li>
+              If the run has no completed payments, it is{" "}
+              <span className="font-medium text-ink">permanently deleted</span> along with its
+              calculated items and adjustments. Any pending payouts are cancelled first.
+            </li>
+            <li>
+              Employee profiles, salary history, attendance, leave and shift records are never
+              deleted.
+            </li>
+          </ul>
         </div>
       </Modal>
     </div>

@@ -4,6 +4,33 @@ import { AUTH_COOKIES, getRoleHomePath } from "@/lib/api/auth-cookies";
 /** Gateway return pages that render and verify a payment result. */
 const PAYMENT_RESULT_PATHS = new Set(["/payment/success", "/payment/failed", "/payment/cancel"]);
 
+/**
+ * `/admin/*` module routes that an employee account may reach when granted the matching
+ * module permission. `/admin` (main dashboard) and `/admin/users` stay admin-only.
+ * Fine-grained module access is enforced by each page's PermissionGate and by the API.
+ */
+const EMPLOYEE_ADMIN_MODULE_PREFIXES = [
+  "/admin/employees",
+  "/admin/hrm",
+  "/admin/products",
+  "/admin/image-standards",
+  "/admin/media",
+  "/admin/categories",
+  "/admin/looks",
+  "/admin/orders",
+  "/admin/payment",
+  "/admin/coupons",
+  "/admin/payment-methods",
+  "/admin/pages",
+  "/admin/contacts",
+  "/admin/faqs",
+  "/admin/settings",
+  "/admin/languages",
+  "/admin/translations",
+  "/admin/currencies",
+  "/admin/profile",
+];
+
 function redirectTo(request: NextRequest, path: string) {
   const url = request.nextUrl.clone();
   const [pathname, search] = path.split("?");
@@ -14,7 +41,7 @@ function redirectTo(request: NextRequest, path: string) {
 
 /**
  * Next.js 16 Request Proxy — enforces role-based route isolation and redirect-only flows:
- * - `/admin/*`          → admin only (users are redirected to `/user`)
+ * - `/admin/*`          → admin only, except module routes permitted to employee staff (others redirected to role home)
  * - `/user/*`           → customer/user only (admins are redirected to `/admin`)
  * - `/verify-otp`       → redirect-only (requires `vestra_otp_flow` cookie)
  * - `/reset-password`   → redirect-only (requires `vestra_reset_flow` cookie)
@@ -58,19 +85,17 @@ export function proxy(request: NextRequest) {
   const isAdmin = role === "admin";
   const isEmployee = role === "employee";
   const isRegularUser = role === "customer" || role === "user";
-  const isEmployeeHrmPath =
-    pathname === "/admin/employees" ||
-    pathname.startsWith("/admin/employees/") ||
-    pathname === "/admin/hrm" ||
-    pathname.startsWith("/admin/hrm/");
+  const isEmployeeStaffPath = EMPLOYEE_ADMIN_MODULE_PREFIXES.some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+  );
 
-  // 1. Admin routes — admin, plus employee accounts granted HRM workspace routes.
-  //    Fine-grained HRM permissions are enforced by the API and the HRM navigation.
+  // 1. Admin routes — admin, plus employee accounts reaching module workspace routes.
+  //    Fine-grained module permissions are enforced by PermissionGate and the API.
   if (pathname === "/admin" || pathname.startsWith("/admin/")) {
     if (!isAuthenticated) {
       return redirectTo(request, `/login?next=${encodeURIComponent(pathname)}`);
     }
-    if (!isAdmin && !(isEmployee && isEmployeeHrmPath)) {
+    if (!isAdmin && !(isEmployee && isEmployeeStaffPath)) {
       return redirectTo(request, getRoleHomePath(role));
     }
     return NextResponse.next();

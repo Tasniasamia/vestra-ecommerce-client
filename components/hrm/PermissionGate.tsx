@@ -34,8 +34,8 @@ export function PermissionGate({
         </span>
         <h1 className="text-lg font-semibold text-ink">Access restricted</h1>
         <p className="mt-2 text-sm text-muted">
-          Your employee account does not have permission to open this HRM section. Ask an
-          administrator to grant the required module permission.
+          Your account does not have permission to open this section. Ask an administrator to
+          grant the required module permission.
         </p>
         <Link
           href={role === "employee" ? "/employee" : "/admin"}

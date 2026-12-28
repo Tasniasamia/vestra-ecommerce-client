@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import {
   ArrowLeftRight,
   CalendarDays,
@@ -15,7 +15,6 @@ import { toast } from "sonner";
 import {
   useCancelMyShiftExchange,
   useColleagueSchedules,
-  useEnsureMySchedules,
   useHrmDirectory,
   useMySchedules,
   useMyShiftExchanges,
@@ -77,25 +76,14 @@ function EmployeeSchedulePageContent() {
     isFetching,
   } = useMySchedules(scheduleFilters);
 
-  const ensureSchedules = useEnsureMySchedules();
-  const ensuredRef = useRef(false);
-  useEffect(() => {
-    if (ensuredRef.current) return;
-    ensuredRef.current = true;
-    ensureSchedules.mutate();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
   const allSchedules = scheduleData?.schedules ?? [];
   const workConfig = scheduleData?.work_config;
   const scheduledForExchange = useMemo(
     () =>
       allSchedules.filter(
         (s) =>
-          s.status === "scheduled" &&
-          s.work_date >= today &&
-          !s.is_derived &&
-          !String(s.id).startsWith("derived-"),
+          s.status === "assigned" &&
+          s.work_date >= today,
       ),
     [allSchedules, today],
   );

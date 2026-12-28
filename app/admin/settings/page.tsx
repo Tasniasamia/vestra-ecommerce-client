@@ -1,5 +1,7 @@
 "use client";
 
+import { PermissionGate } from "@/components/hrm/PermissionGate";
+
 import { useMemo, useState, type FormEvent } from "react";
 import { Plus, Save, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -60,7 +62,7 @@ function settingsToForm(settings?: SiteSettingsRecord | null): SettingsForm {
   };
 }
 
-export default function AdminSiteSettingsPage() {
+function AdminSiteSettingsPageContent() {
   const { data: settings, isLoading } = useSiteSettings(true);
   const updateSettings = useUpdateSiteSettings();
 
@@ -397,5 +399,14 @@ export default function AdminSiteSettingsPage() {
         </div>
       </div>
     </form>
+  );
+}
+
+
+export default function AdminSiteSettingsPage() {
+  return (
+    <PermissionGate moduleKey="site_settings">
+      <AdminSiteSettingsPageContent />
+    </PermissionGate>
   );
 }

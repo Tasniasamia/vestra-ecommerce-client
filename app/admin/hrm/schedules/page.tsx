@@ -16,6 +16,7 @@ import {
   useCancelSchedule,
   useCreateSchedule,
   useCreateShift,
+  useDeleteShift,
   useHrmEmployeeDirectory,
   useHrmSchedules,
   useHrmShifts,
@@ -148,6 +149,23 @@ function SchedulesContent() {
   const [shiftForm, setShiftForm] = useState<ShiftFormState>(emptyShiftForm);
   const createShift = useCreateShift();
   const updateShift = useUpdateShift();
+  const deleteShift = useDeleteShift();
+  const [deleteShiftTarget, setDeleteShiftTarget] = useState<HrmShift | null>(null);
+
+  const confirmDeleteShift = () => {
+    if (!deleteShiftTarget) return;
+    deleteShift.mutate(deleteShiftTarget.id, {
+      onSuccess: (data) => {
+        toast.success(
+          data.result.mode === "deactivated"
+            ? "Shift has historical or employee references, so it was deactivated instead of deleted and can no longer be assigned."
+            : "Shift deleted successfully.",
+        );
+        setDeleteShiftTarget(null);
+      },
+      onError: (err) => toast.error(getApiErrorMessage(err)),
+    });
+  };
 
   const openCreateShift = () => {
     setEditingShift(null);
@@ -447,7 +465,6 @@ function SchedulesContent() {
                 className={selectClass}
               >
                 <option value="">All statuses</option>
-                <option value="scheduled">Scheduled</option>
                 <option value="completed">Completed</option>
                 <option value="swapped">Swapped</option>
                 <option value="cancelled">Cancelled</option>
@@ -481,7 +498,7 @@ function SchedulesContent() {
           ) : schedules.length === 0 ? (
             <EmptyState
               title="No schedules found"
-              description="Adjust the date range, schedule a shift manually, or assign a shift template + working days on an employee profile — weekly patterns are materialised into roster rows automatically."
+              description="Adjust the date range or schedule a shift manually. This list shows only saved schedule records; recurring weekly patterns are resolved automatically on each employee's own schedule and are not listed here as future rows."
               icon={CalendarRange}
               action={
                 canCreate ? (
@@ -531,16 +548,12 @@ function SchedulesContent() {
                       <td className="px-4 py-3">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <Badge tone={statusTone(s.status)}>{humanize(s.status)}</Badge>
-                          {s.is_derived || s.source === "weekly_pattern" ? (
-                            <Badge tone="info">Weekly pattern</Badge>
-                          ) : null}
                         </div>
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex items-center justify-end gap-1.5">
                           {canUpdate &&
-                          !s.is_derived &&
-                          (s.status === "scheduled" || s.status === "swapped") ? (
+                          (s.status === "assigned" || s.status === "swapped") ? (
                             <button
                               type="button"
                               onClick={() => openEditSchedule(s)}
@@ -550,7 +563,7 @@ function SchedulesContent() {
                               <Pencil className="size-3.5" />
                             </button>
                           ) : null}
-                          {canDelete && !s.is_derived && s.status === "scheduled" ? (
+                          {canDelete && s.status === "assigned" ? (
                             <button
                               type="button"
                               onClick={() => handleCancelSchedule(s)}
@@ -643,14 +656,27 @@ function SchedulesContent() {
                     <dd className="mt-1 font-semibold text-ink">{shift.grace_early_minutes}m</dd>
                   </div>
                 </dl>
-                {canUpdate ? (
-                  <button
-                    type="button"
-                    onClick={() => openEditShift(shift)}
-                    className="mt-4 inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-ink/15 px-3 py-2 text-xs font-medium text-ink hover:bg-nav"
-                  >
-                    <Pencil className="size-3.5" /> Edit Shift
-                  </button>
+                {canUpdate || canDelete ? (
+                  <div className="mt-4 flex items-center gap-2">
+                    {canUpdate ? (
+                      <button
+                        type="button"
+                        onClick={() => openEditShift(shift)}
+                        className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-ink/15 px-3 py-2 text-xs font-medium text-ink hover:bg-nav"
+                      >
+                        <Pencil className="size-3.5" /> Edit Shift
+                      </button>
+                    ) : null}
+                    {canDelete ? (
+                      <button
+                        type="button"
+                        onClick={() => setDeleteShiftTarget(shift)}
+                        className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-600 hover:bg-red-100"
+                      >
+                        <Trash2 className="size-3.5" /> Delete
+                      </button>
+                    ) : null}
+                  </div>
                 ) : null}
               </Card>
             ))
@@ -924,6 +950,49 @@ function SchedulesContent() {
               className={inputClass}
             />
           </Field>
+        </div>
+      </Modal>
+
+      {/* Delete shift confirmation modal */}
+      <Modal
+        open={Boolean(deleteShiftTarget)}
+        onClose={() => setDeleteShiftTarget(null)}
+        title="Delete Shift"
+        description={
+          deleteShiftTarget
+            ? `Delete "${deleteShiftTarget.name}"?`
+            : undefined
+        }
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setDeleteShiftTarget(null)}
+              className="cursor-pointer rounded-lg border border-ink/15 bg-white px-4 py-2 text-sm font-medium text-ink hover:bg-nav"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={confirmDeleteShift}
+              disabled={deleteShift.isPending}
+              className="cursor-pointer rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-60"
+            >
+              {deleteShift.isPending ? "Checking references..." : "Delete Shift"}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-2 text-xs text-muted">
+          <p>
+            Before deleting, the server checks whether this shift is referenced by any historical
+            schedule or assigned to an employee.
+          </p>
+          <p className="rounded-lg bg-amber-50 px-3 py-2 text-amber-800">
+            If it has any historical or employee references, it will be safely deactivated
+            instead (hidden from new assignments while preserving past records). Otherwise it
+            will be permanently removed.
+          </p>
         </div>
       </Modal>
 

@@ -35,6 +35,7 @@ import type {
   HrmAttendanceRecord,
   HrmActivityData,
   HrmAuditLog,
+  HrmDepartment,
   HrmEmployeeDetailResponse,
   HrmEmployeeDirectoryItem,
   HrmHoliday,
@@ -206,6 +207,17 @@ export function useHrmEmployee(id?: string) {
   });
 }
 
+export function useGenerateEmployeeCode() {
+  return useMutation({
+    mutationFn: async () =>
+      unwrap(
+        await apiClient.get<ApiResponse<{ employee_code: string }>>(
+          API_ENDPOINTS.hrm.employees.nextCode,
+        ),
+      ),
+  });
+}
+
 export function useCreateEmployee() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -295,6 +307,82 @@ export function useReplaceEmployeePermissions(employeeId: string) {
   });
 }
 
+/* ------------------------------ Departments ----------------------------- */
+
+export function useHrmDepartments(includeInactive = false) {
+  return useQuery({
+    queryKey: queryKeys.hrm.departments.list(includeInactive),
+    queryFn: async () =>
+      unwrap(
+        await apiClient.get<ApiResponse<{ departments: HrmDepartment[] }>>(
+          API_ENDPOINTS.hrm.departments.list,
+          { params: includeInactive ? { include_inactive: "true" } : undefined },
+        ),
+      ),
+  });
+}
+
+export function useCreateDepartment() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (payload: {
+      name: string;
+      description?: string | null;
+      is_active?: boolean;
+    }) =>
+      unwrap(
+        await apiClient.post<ApiResponse<{ department: HrmDepartment }>>(
+          API_ENDPOINTS.hrm.departments.create,
+          payload,
+        ),
+      ),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.hrm.departments.all() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.hrm.dashboard() });
+    },
+  });
+}
+
+export function useUpdateDepartment() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      id,
+      payload,
+    }: {
+      id: string;
+      payload: { name?: string; description?: string | null; is_active?: boolean };
+    }) =>
+      unwrap(
+        await apiClient.patch<ApiResponse<{ department: HrmDepartment }>>(
+          API_ENDPOINTS.hrm.departments.detail(id),
+          payload,
+        ),
+      ),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.hrm.departments.all() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.hrm.employees.all() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.hrm.dashboard() });
+    },
+  });
+}
+
+export function useDeleteDepartment() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) =>
+      unwrap(
+        await apiClient.delete<ApiResponse<{ result: { id: string } }>>(
+          API_ENDPOINTS.hrm.departments.detail(id),
+        ),
+      ),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.hrm.departments.all() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.hrm.dashboard() });
+    },
+  });
+}
+
 /* -------------------------------- Shifts -------------------------------- */
 
 export function useHrmShifts(activeOnly = false) {
@@ -338,6 +426,29 @@ export function useUpdateShift() {
       ),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.hrm.shifts.all() });
+    },
+  });
+}
+
+export function useDeleteShift() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) =>
+      unwrap(
+        await apiClient.delete<
+          ApiResponse<{
+            result: {
+              id: string;
+              mode: "deleted" | "deactivated";
+              references: { schedules: number; employees: number };
+            };
+          }>
+        >(API_ENDPOINTS.hrm.shifts.detail(id)),
+      ),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.hrm.shifts.all() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.hrm.employees.all() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.hrm.dashboard() });
     },
   });
 }
@@ -1010,6 +1121,33 @@ export function useCancelPayrollRun() {
   });
 }
 
+export function useDeletePayrollRun() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) =>
+      unwrap(
+        await apiClient.delete<
+          ApiResponse<{
+            result: {
+              id: string;
+              mode: "deleted" | "archived";
+              items_deleted?: number;
+              adjustments_deleted?: number;
+              payouts_deleted?: number;
+            };
+          }>
+        >(API_ENDPOINTS.hrm.payroll.deleteRun(id)),
+      ),
+    onSuccess: (data, id) => {
+      invalidatePayroll(queryClient, id);
+      queryClient.removeQueries({ queryKey: queryKeys.hrm.payroll.run(id) });
+      if (data.result.mode === "deleted") {
+        queryClient.invalidateQueries({ queryKey: queryKeys.hrm.employees.all() });
+      }
+    },
+  });
+}
+
 export function useAddPayrollAdjustment(runId: string) {
   const queryClient = useQueryClient();
   return useMutation({
@@ -1124,6 +1262,22 @@ export function useCancelPayout() {
   });
 }
 
+export function useDeletePayout() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) =>
+      unwrap(
+        await apiClient.delete<ApiResponse<{ result: { id: string; mode: "deleted" | "archived" } }>>(
+          API_ENDPOINTS.hrm.payouts.delete(id),
+        ),
+      ),
+    onSuccess: (_data, id) => {
+      invalidatePayroll(queryClient);
+      queryClient.removeQueries({ queryKey: queryKeys.hrm.payroll.payout(id) });
+    },
+  });
+}
+
 /* --------------------------- Staff notifications ------------------------ */
 
 export function useHrmNotifications(limit = 50) {
@@ -1207,23 +1361,6 @@ export function useMySchedules(filters: { from?: string; to?: string } = {}) {
           params: cleanParams(filters),
         }),
       ),
-  });
-}
-
-export function useEnsureMySchedules() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async () =>
-      unwrap(
-        await apiClient.post<ApiResponse<{ created: number }>>(
-          API_ENDPOINTS.hrmMe.ensureSchedules,
-        ),
-      ),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: [...queryKeys.hrm.me.all(), "schedules"] });
-      queryClient.invalidateQueries({ queryKey: queryKeys.hrm.me.dashboard() });
-      queryClient.invalidateQueries({ queryKey: queryKeys.hrm.schedules.all() });
-    },
   });
 }
 

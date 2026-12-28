@@ -1,5 +1,7 @@
 "use client";
 
+import { PermissionGate } from "@/components/hrm/PermissionGate";
+
 import { useState, type FormEvent } from "react";
 import { Search, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
@@ -14,7 +16,7 @@ import {
 import { getApiErrorMessage } from "@/lib/api/client";
 import type { LocalizedString } from "@/lib/api/types";
 
-export default function AdminTranslationsPage() {
+function AdminTranslationsPageContent() {
   const { data: activeLanguages = [] } = useLanguages(true);
   const { data: translations = [], isLoading } = useTranslationsList();
   const upsertTranslation = useUpsertTranslation();
@@ -210,5 +212,14 @@ export default function AdminTranslationsPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+
+export default function AdminTranslationsPage() {
+  return (
+    <PermissionGate moduleKey="site_settings">
+      <AdminTranslationsPageContent />
+    </PermissionGate>
   );
 }
