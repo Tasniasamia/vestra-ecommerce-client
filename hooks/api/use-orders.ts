@@ -11,6 +11,7 @@ import type {
   CheckoutPayload,
   CheckoutResponseData,
   CreatePaymentCheckoutPayload,
+  OrderDetailResponseData,
   OrderRecord,
   PaymentCheckoutInfo,
   PaymentRecord,
@@ -75,15 +76,15 @@ export function useMyOrders(enabled = true) {
   });
 }
 
-/** Full order with items (GET /orders/:idOrNumber — backend enforces ownership). */
+/** Full order with items + status/assignment history (GET /orders/:idOrNumber — backend enforces scope). */
 export function useOrderDetail(idOrNumber: string | number | null | undefined, enabled = true) {
   return useQuery({
     queryKey: queryKeys.orders.detail(idOrNumber ?? ""),
     queryFn: async () => {
-      const { data } = await apiClient.get<ApiResponse<{ order: OrderRecord }>>(
+      const { data } = await apiClient.get<ApiResponse<OrderDetailResponseData>>(
         API_ENDPOINTS.orders.detail(idOrNumber as string | number),
       );
-      return data.data.order;
+      return data.data;
     },
     enabled: Boolean(idOrNumber) && enabled && hasSession(),
     retry: false,

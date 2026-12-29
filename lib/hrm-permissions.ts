@@ -51,7 +51,7 @@ export const HRM_PERMISSION_MODULES: HrmPermissionModuleDefinition[] = [
   {
     module_key: "hrm_payments",
     label: "Payouts",
-    description: "Create payout instructions and record manual settlements.",
+    description: "Create Stripe Checkout or cash confirmation payouts and verify payment status.",
   },
   {
     module_key: "hrm_performance",
@@ -76,6 +76,12 @@ export const ECOMMERCE_PERMISSION_MODULES: HrmPermissionModuleDefinition[] = [
   { module_key: "site_settings", label: "Site Settings", description: "Storefront settings access." },
   { module_key: "faqs", label: "FAQs", description: "FAQ management access." },
   { module_key: "contacts", label: "Contacts", description: "Contact messages access." },
+  {
+    module_key: "salesman",
+    label: "Salesman Workspace",
+    description:
+      "Salesman dashboard, assigned order confirmation, customer follow-ups and onboarding.",
+  },
 ];
 
 export function hasPermission(
@@ -135,6 +141,7 @@ const ECOMMERCE_MODULE_PATHS: Partial<Record<HrmModuleKey, string>> = {
   site_settings: "/admin/settings",
   faqs: "/admin/faqs",
   contacts: "/admin/contacts",
+  salesman: "/employee/salesman",
 };
 
 export function firstPermittedHrmPath(
@@ -196,6 +203,8 @@ export function listPermittedEcommerceSections(
 ): PermittedHrmSection[] {
   const out: PermittedHrmSection[] = [];
   for (const m of ECOMMERCE_PERMISSION_MODULES) {
+    // The salesman workspace renders a dedicated section group in the employee sidebar.
+    if (m.module_key === "salesman") continue;
     if (!hasPermission(role, permissions, m.module_key, "view")) continue;
     const href = ECOMMERCE_MODULE_PATHS[m.module_key];
     if (!href) continue;

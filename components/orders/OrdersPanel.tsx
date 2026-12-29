@@ -46,10 +46,17 @@ function orderHint(order: OrderRecord): string | null {
       ? "Delivered — Cash on Delivery payment collected. Payment status is now Paid."
       : null;
   }
+  if (status === "pending") {
+    return cod
+      ? "Order received. A salesman will confirm it before dispatch — pay cash on delivery."
+      : pay === "success"
+        ? "Payment received. Your order stays Pending until a salesman confirms it."
+        : null;
+  }
   if (cod) {
     return status === "shipped"
       ? "Your order is on the way. Cash on Delivery payment is marked Paid once the order is delivered."
-      : "Order placed. Pay cash when your order is delivered — payment stays Unpaid until delivery.";
+      : "Order confirmed. Pay cash when your order is delivered — payment stays Unpaid until delivery.";
   }
   if (pay === "pending") {
     return "Payment has not been confirmed yet. If you completed the payment, your order will update automatically.";
@@ -97,7 +104,8 @@ export default function OrdersPanel({ className = "" }: { className?: string }) 
   const counts = useMemo(() => {
     const base: Record<OrderFilterKey, number> = {
       all: sorted.length,
-      placed: 0,
+      pending: 0,
+      confirmed: 0,
       shipped: 0,
       delivered: 0,
       cancelled: 0,

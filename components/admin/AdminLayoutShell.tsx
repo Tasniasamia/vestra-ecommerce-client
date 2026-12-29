@@ -39,6 +39,7 @@ import {
   Trophy,
   User as UserIcon,
   UserCog,
+  UserRoundCheck,
   Users,
   Wallet,
   X,
@@ -189,6 +190,12 @@ const ADMIN_NAV_SECTIONS: NavSection[] = [
     title: "Sales",
     items: [
       { id: "orders", label: "Orders", href: "/admin/orders", icon: ShoppingBag },
+      {
+        id: "salesmen",
+        label: "Salesman Management",
+        href: "/admin/salesmen",
+        icon: UserRoundCheck,
+      },
       { id: "payments", label: "Payments", href: "/admin/payment", icon: Wallet },
       { id: "coupons", label: "Coupons", href: "/admin/coupons", icon: Tag },
       {

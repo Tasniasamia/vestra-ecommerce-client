@@ -259,5 +259,38 @@ export const queryKeys = {
       all: () => [...queryKeys.hrm.all, "shift-tokens"] as const,
       preview: (token: string) => [...queryKeys.hrm.shiftTokens.all(), token] as const,
     },
+    payoutTokens: {
+      all: () => [...queryKeys.hrm.all, "payout-tokens"] as const,
+      preview: (token: string) => [...queryKeys.hrm.payoutTokens.all(), token] as const,
+    },
+  },
+  salesman: {
+    all: ["salesman"] as const,
+    me: () => [...queryKeys.salesman.all, "me"] as const,
+    dashboard: (filters: object = {}) =>
+      [...queryKeys.salesman.all, "dashboard", filters] as const,
+    performance: (filters: object = {}) =>
+      [...queryKeys.salesman.all, "performance", filters] as const,
+    customers: (filters: object = {}) =>
+      [...queryKeys.salesman.all, "customers", filters] as const,
+    followups: (filters: object = {}) =>
+      [...queryKeys.salesman.all, "followups", filters] as const,
+  },
+  adminSalesmen: {
+    all: ["admin-salesmen"] as const,
+    candidates: () => [...queryKeys.adminSalesmen.all, "candidates"] as const,
+    directory: () => [...queryKeys.adminSalesmen.all, "directory"] as const,
+    list: (filters: object = {}) => [...queryKeys.adminSalesmen.all, "list", filters] as const,
+    leaderboard: (filters: object = {}) =>
+      [...queryKeys.adminSalesmen.all, "leaderboard", filters] as const,
+    settings: () => [...queryKeys.adminSalesmen.all, "settings"] as const,
+    detail: (id: string, filters: object = {}) =>
+      [...queryKeys.adminSalesmen.all, "detail", id, filters] as const,
+    orders: (id: string, filters: object = {}) =>
+      [...queryKeys.adminSalesmen.all, "orders", id, filters] as const,
+    followups: (filters: object = {}) =>
+      [...queryKeys.adminSalesmen.all, "followups", filters] as const,
+    customers: (filters: object = {}) =>
+      [...queryKeys.adminSalesmen.all, "customers", filters] as const,
   },
 } as const;

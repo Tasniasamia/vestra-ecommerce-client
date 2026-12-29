@@ -416,7 +416,7 @@ export default function PaymentResult({ mode }: { mode: PaymentResultMode }) {
     orderNumber,
     Boolean(orderNumber && gateway !== "order" && data),
   );
-  const order = data?.order ?? detailQuery.data ?? null;
+  const order = data?.order ?? detailQuery.data?.order ?? null;
 
   const codFlow =
     methodParam === "cod" ||

@@ -1,5 +1,6 @@
 "use client";
 
+import { useId } from "react";
 import type { HrmEmployeeDetail, HrmShift } from "@/lib/api/types";
 import { formatTime, humanize } from "@/lib/hrm-format";
 import { Field, inputClass, selectClass } from "@/components/hrm/ui";
@@ -17,6 +18,7 @@ export const WEEKDAY_OPTIONS = [
 export interface WorkConfigFormValue {
   assigned_shift_id: string;
   working_days: number[];
+  schedule_custom_enabled: boolean;
   schedule_start_time: string;
   schedule_end_time: string;
   schedule_break_minutes: string;
@@ -27,6 +29,7 @@ export function emptyWorkConfigForm(assignedShiftId = ""): WorkConfigFormValue {
   return {
     assigned_shift_id: assignedShiftId,
     working_days: [1, 2, 3, 4, 5],
+    schedule_custom_enabled: false,
     schedule_start_time: "",
     schedule_end_time: "",
     schedule_break_minutes: "",
@@ -38,6 +41,7 @@ export function workConfigFormFromEmployee(employee: HrmEmployeeDetail): WorkCon
   return {
     assigned_shift_id: employee.assigned_shift_id ?? "",
     working_days: [...(employee.working_days ?? [])],
+    schedule_custom_enabled: Boolean(employee.schedule_custom_enabled),
     schedule_start_time: employee.schedule_start_time
       ? employee.schedule_start_time.slice(0, 5)
       : "",
@@ -52,17 +56,36 @@ export function workConfigFormFromEmployee(employee: HrmEmployeeDetail): WorkCon
 
 export function workConfigPayload(value: WorkConfigFormValue) {
   const sortedDays = Array.from(new Set(value.working_days)).sort((a, b) => a - b);
-  const hasCustomTimes = Boolean(value.schedule_start_time && value.schedule_end_time);
-  const breakRaw = value.schedule_break_minutes.trim();
-  const breakMinutes = breakRaw === "" ? null : Number(breakRaw);
-  return {
+  const base = {
     assigned_shift_id: value.assigned_shift_id || null,
     working_days: sortedDays.length > 0 ? sortedDays : null,
-    schedule_start_time: hasCustomTimes ? value.schedule_start_time : null,
-    schedule_end_time: hasCustomTimes ? value.schedule_end_time : null,
-    schedule_break_minutes:
-      breakMinutes !== null && Number.isFinite(breakMinutes) ? Math.max(0, Math.round(breakMinutes)) : null,
-    schedule_crosses_midnight: hasCustomTimes ? value.schedule_crosses_midnight : null,
+  };
+
+  if (!value.schedule_custom_enabled) {
+    // Unchecked: use the selected shift template defaults and store no custom timings.
+    return {
+      ...base,
+      schedule_custom_enabled: false,
+      schedule_start_time: null,
+      schedule_end_time: null,
+      schedule_break_minutes: null,
+      schedule_crosses_midnight: null,
+    };
+  }
+
+  const start = value.schedule_start_time.trim();
+  const end = value.schedule_end_time.trim();
+  const breakRaw = value.schedule_break_minutes.trim();
+  const breakNumber = breakRaw === "" ? 0 : Number(breakRaw);
+  return {
+    ...base,
+    schedule_custom_enabled: true,
+    schedule_start_time: start || null,
+    schedule_end_time: end || null,
+    schedule_break_minutes: Number.isFinite(breakNumber)
+      ? Math.max(0, Math.round(breakNumber))
+      : null,
+    schedule_crosses_midnight: value.schedule_crosses_midnight,
   };
 }
 
@@ -83,46 +106,34 @@ export function validateWorkConfigForm(
   value: WorkConfigFormValue,
   shifts: HrmShift[],
 ): string | null {
-  const hasStart = Boolean(value.schedule_start_time);
-  const hasEnd = Boolean(value.schedule_end_time);
-  if (hasStart !== hasEnd) {
-    return "Provide both custom start and end times, or leave both blank to use the assigned shift.";
-  }
-  const hasCustomTimes = hasStart && hasEnd;
-  const shift = shifts.find((s) => s.id === value.assigned_shift_id) ?? null;
-  if (value.working_days.length > 0 && !shift && !hasCustomTimes) {
-    return "Select a shift template or enter custom start and end times for the chosen working days.";
-  }
-  if (hasCustomTimes) {
-    const start = value.schedule_start_time;
-    const end = value.schedule_end_time;
-    const crosses = value.schedule_crosses_midnight || end <= start;
-    if (start === end) return "Shift start and end times cannot be identical.";
+  if (value.schedule_custom_enabled) {
+    const start = value.schedule_start_time.trim();
+    const end = value.schedule_end_time.trim();
+    if (!start || !end) {
+      return "Enter both Custom Start Time and Custom End Time.";
+    }
+    if (start === end) {
+      return "Shift start and end times cannot be identical.";
+    }
     if (end <= start && !value.schedule_crosses_midnight) {
       return "End time is before start time. Enable “Crosses midnight” for overnight shifts.";
     }
-    if (value.schedule_crosses_midnight && end > start) {
-      // Overnight toggle with end after start is allowed but unusual; still require positive span.
-    }
+    const crosses = value.schedule_crosses_midnight || end <= start;
     const span = spanMinutes(start, end, crosses);
     const breakRaw = value.schedule_break_minutes.trim();
     const breakMinutes = breakRaw === "" ? 0 : Number(breakRaw);
-    if (Number.isNaN(breakMinutes) || breakMinutes < 0) {
-      return "Break duration must be a non-negative number of minutes.";
-    }
-    if (span > 0 && breakMinutes >= span) {
-      return "Break duration must be shorter than the scheduled shift duration.";
-    }
-  } else if (shift) {
-    const breakRaw = value.schedule_break_minutes.trim();
-    const breakMinutes = breakRaw === "" ? shift.break_minutes : Number(breakRaw);
-    const span = spanMinutes(shift.start_time, shift.end_time, shift.crosses_midnight);
-    if (Number.isNaN(breakMinutes) || breakMinutes < 0) {
-      return "Break duration must be a non-negative number of minutes.";
+    if (!Number.isFinite(breakMinutes) || breakMinutes < 0) {
+      return "Custom Break Duration must be a non-negative number of minutes.";
     }
     if (breakMinutes >= span) {
-      return "Break duration must be shorter than the scheduled shift duration.";
+      return "Custom Break Duration must be shorter than the custom shift duration.";
     }
+    return null;
+  }
+
+  const shift = shifts.find((s) => s.id === value.assigned_shift_id) ?? null;
+  if (value.working_days.length > 0 && !shift) {
+    return "Select a shift template or enable custom schedule time for the chosen working days.";
   }
   return null;
 }
@@ -138,24 +149,26 @@ export function WorkScheduleFields({
   shifts: HrmShift[];
   disabled?: boolean;
 }) {
+  const customToggleId = useId();
   const setField = <K extends keyof WorkConfigFormValue>(
     key: K,
     next: WorkConfigFormValue[K],
   ) => onChange({ ...value, [key]: next });
 
   const shift = shifts.find((s) => s.id === value.assigned_shift_id) ?? null;
-  const hasCustomTimes = Boolean(value.schedule_start_time && value.schedule_end_time);
-  const effectiveStart = hasCustomTimes
-    ? value.schedule_start_time
+  const customEnabled = value.schedule_custom_enabled;
+  const customStart = value.schedule_start_time;
+  const customEnd = value.schedule_end_time;
+  const effectiveStart = customEnabled
+    ? customStart
     : shift?.start_time?.slice(0, 5) ?? null;
-  const effectiveEnd = hasCustomTimes
-    ? value.schedule_end_time
-    : shift?.end_time?.slice(0, 5) ?? null;
-  const effectiveCrosses = hasCustomTimes
-    ? value.schedule_crosses_midnight || (Boolean(effectiveStart && effectiveEnd) && value.schedule_end_time <= value.schedule_start_time)
+  const effectiveEnd = customEnabled ? customEnd : shift?.end_time?.slice(0, 5) ?? null;
+  const effectiveCrosses = customEnabled
+    ? value.schedule_crosses_midnight ||
+      (Boolean(customStart && customEnd) && customEnd <= customStart)
     : Boolean(shift?.crosses_midnight);
   const breakRaw = value.schedule_break_minutes.trim();
-  const effectiveBreak = hasCustomTimes || breakRaw !== ""
+  const effectiveBreak = customEnabled
     ? Number(breakRaw === "" ? 0 : breakRaw)
     : shift?.break_minutes ?? 0;
   const span =
@@ -174,6 +187,22 @@ export function WorkScheduleFields({
     setField("working_days", next);
   };
 
+  const toggleCustomSchedule = (enabled: boolean) => {
+    if (enabled) {
+      onChange({ ...value, schedule_custom_enabled: true });
+      return;
+    }
+    // Unchecking restores the shift template defaults and clears stored overrides.
+    onChange({
+      ...value,
+      schedule_custom_enabled: false,
+      schedule_start_time: "",
+      schedule_end_time: "",
+      schedule_break_minutes: "",
+      schedule_crosses_midnight: false,
+    });
+  };
+
   const activeShifts = shifts.filter(
     (s) => s.is_active || s.id === value.assigned_shift_id,
   );
@@ -183,48 +212,31 @@ export function WorkScheduleFields({
       <div>
         <p className="text-sm font-medium text-ink">Work schedule</p>
         <p className="text-[11px] text-muted">
-          Attendance, late calculations and payroll follow this schedule. Custom times and break
-          override the selected shift template for this employee only.
+          Attendance, late calculations, automatic clock-out and payroll follow this schedule.
+          Custom times override the selected shift template for this employee only and never
+          change the shift template itself.
         </p>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <Field label="Assigned shift" hint="Default shift templates are available in Shifts & Schedules.">
-          <select
-            value={value.assigned_shift_id}
-            onChange={(e) => setField("assigned_shift_id", e.target.value)}
-            className={selectClass}
-            disabled={disabled}
-          >
-            <option value="">No shift template (custom times only)</option>
-            {activeShifts.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name} ({formatTime(s.start_time)}–{formatTime(s.end_time)}, break{" "}
-                {s.break_minutes}m)
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field
-          label="Break override (minutes)"
-          hint={
-            shift && !hasCustomTimes
-              ? `Leave blank to use the shift break (${shift.break_minutes} min).`
-              : "Break is unpaid and excluded from working time."
-          }
+      <Field
+        label="Assigned shift"
+        hint="Default shift templates are available in Shifts & Schedules."
+      >
+        <select
+          value={value.assigned_shift_id}
+          onChange={(e) => setField("assigned_shift_id", e.target.value)}
+          className={selectClass}
+          disabled={disabled}
         >
-          <input
-            type="number"
-            min="0"
-            step="1"
-            value={value.schedule_break_minutes}
-            onChange={(e) => setField("schedule_break_minutes", e.target.value)}
-            className={inputClass}
-            placeholder={shift ? String(shift.break_minutes) : "0"}
-            disabled={disabled}
-          />
-        </Field>
-      </div>
+          <option value="">No shift template (custom times only)</option>
+          {activeShifts.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.name} ({formatTime(s.start_time)}–{formatTime(s.end_time)}, break{" "}
+              {s.break_minutes}m)
+            </option>
+          ))}
+        </select>
+      </Field>
 
       <div>
         <p className="mb-2 text-xs font-medium text-ink">Working days</p>
@@ -285,45 +297,83 @@ export function WorkScheduleFields({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <Field
-          label="Custom start time"
-          hint="Leave blank to use the shift start."
-        >
+      <div className="rounded-lg border border-ink/8 bg-white px-3.5 py-3">
+        <div className="flex items-start gap-2">
           <input
-            type="time"
-            value={value.schedule_start_time}
-            onChange={(e) => setField("schedule_start_time", e.target.value)}
-            className={inputClass}
+            id={customToggleId}
+            type="checkbox"
+            checked={customEnabled}
+            onChange={(e) => toggleCustomSchedule(e.target.checked)}
             disabled={disabled}
+            className="mt-0.5 size-4 cursor-pointer accent-ink disabled:cursor-not-allowed"
           />
-        </Field>
-        <Field label="Custom end time" hint="Leave blank to use the shift end.">
-          <input
-            type="time"
-            value={value.schedule_end_time}
-            onChange={(e) => setField("schedule_end_time", e.target.value)}
-            className={inputClass}
-            disabled={disabled}
-          />
-        </Field>
-        <div className="flex flex-col justify-end">
           <label
-            className={`inline-flex items-center gap-2 rounded-lg border border-ink/10 bg-white px-3 py-2 text-xs font-medium text-ink ${
-              hasCustomTimes ? "cursor-pointer" : "opacity-60"
+            htmlFor={customToggleId}
+            className={`text-xs font-medium text-ink ${
+              disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer"
             }`}
           >
-            <input
-              type="checkbox"
-              checked={value.schedule_crosses_midnight}
-              onChange={(e) => setField("schedule_crosses_midnight", e.target.checked)}
-              disabled={disabled || !hasCustomTimes}
-              className="size-3.5 accent-ink"
-            />
-            Crosses midnight
+            Do you want to setup custom schedule time?
           </label>
         </div>
+        <p className="mt-1 pl-6 text-[11px] text-muted">
+          {customEnabled
+            ? "Custom times apply to this employee only; the assigned shift template stays unchanged."
+            : "Leave unchecked to use the selected shift's default start, end and break. Custom timings are not stored."}
+        </p>
       </div>
+
+      {customEnabled ? (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <Field label="Custom Start Time" required>
+            <input
+              type="time"
+              value={value.schedule_start_time}
+              onChange={(e) => setField("schedule_start_time", e.target.value)}
+              className={inputClass}
+              disabled={disabled}
+            />
+          </Field>
+          <Field label="Custom End Time" required>
+            <input
+              type="time"
+              value={value.schedule_end_time}
+              onChange={(e) => setField("schedule_end_time", e.target.value)}
+              className={inputClass}
+              disabled={disabled}
+            />
+          </Field>
+          <Field
+            label="Custom Break Duration"
+            hint="Unpaid break in minutes. Leave blank for 0."
+          >
+            <input
+              type="number"
+              min="0"
+              step="1"
+              value={value.schedule_break_minutes}
+              onChange={(e) => setField("schedule_break_minutes", e.target.value)}
+              className={inputClass}
+              placeholder="0"
+              disabled={disabled}
+            />
+          </Field>
+          <div className="sm:col-span-3">
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-ink/10 bg-white px-3 py-2 text-xs font-medium text-ink">
+              <input
+                type="checkbox"
+                checked={value.schedule_crosses_midnight}
+                onChange={(e) =>
+                  setField("schedule_crosses_midnight", e.target.checked)
+                }
+                disabled={disabled}
+                className="size-3.5 accent-ink"
+              />
+              Crosses midnight
+            </label>
+          </div>
+        </div>
+      ) : null}
 
       <div className="flex flex-wrap items-center gap-x-5 gap-y-1 rounded-lg border border-ink/8 bg-white px-3 py-2.5 text-xs">
         {effectiveStart && effectiveEnd ? (
@@ -336,7 +386,10 @@ export function WorkScheduleFields({
               </strong>
             </span>
             <span className="text-muted">
-              Break: <strong className="font-medium text-ink">{Number.isFinite(effectiveBreak) ? effectiveBreak : 0} min</strong>
+              Break:{" "}
+              <strong className="font-medium text-ink">
+                {Number.isFinite(effectiveBreak) ? effectiveBreak : 0} min
+              </strong>
             </span>
             <span className="text-muted">
               Scheduled working time:{" "}
@@ -346,7 +399,7 @@ export function WorkScheduleFields({
                   : "Invalid break — must be shorter than shift span"}
               </strong>
             </span>
-            {hasCustomTimes ? (
+            {customEnabled ? (
               <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-700">
                 Custom time override
               </span>
@@ -358,7 +411,8 @@ export function WorkScheduleFields({
           </>
         ) : (
           <span className="text-muted">
-            Assign a shift template or enter custom start and end times to activate the schedule.
+            Select a shift template or enable custom schedule time with start and end times to
+            activate the schedule.
           </span>
         )}
       </div>

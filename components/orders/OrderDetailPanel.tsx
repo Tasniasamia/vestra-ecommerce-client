@@ -20,8 +20,9 @@ import {
  */
 export function OrderDetailPanel({ orderNumber }: { orderNumber: string }) {
   const { localize, formatPrice } = usePreferences();
-  const { data: order, isLoading, isError, error, refetch, isFetching } =
+  const { data, isLoading, isError, error, refetch, isFetching } =
     useOrderDetail(orderNumber);
+  const order = data?.order ?? null;
 
   if (isLoading) {
     return (
@@ -55,6 +56,8 @@ export function OrderDetailPanel({ orderNumber }: { orderNumber: string }) {
   }
 
   const items = order.items ?? [];
+  const statusHistory = data?.status_history ?? [];
+  const assignmentHistory = data?.assignment_history ?? [];
   const paymentStatus = paymentStatusLabel(effectivePaymentStatus(order));
   const cod = isCodOrder(order);
   const codUnpaid =
@@ -170,6 +173,23 @@ export function OrderDetailPanel({ orderNumber }: { orderNumber: string }) {
                   </dd>
                 </div>
               )}
+              {order.assigned_salesman_name && (
+                <div className="flex justify-between gap-3">
+                  <dt className="text-muted">Assigned salesman</dt>
+                  <dd className="m-0 text-right text-ink/80">
+                    {order.assigned_salesman_name}
+                  </dd>
+                </div>
+              )}
+              {order.confirmed_at && (
+                <div className="flex justify-between gap-3">
+                  <dt className="text-muted">Confirmed</dt>
+                  <dd className="m-0 text-right text-ink/80">
+                    {formatDateTime(order.confirmed_at)}
+                    {order.confirmed_by_name ? ` · ${order.confirmed_by_name}` : ""}
+                  </dd>
+                </div>
+              )}
               {codUnpaid && (
                 <p className="m-0 rounded-md border border-amber-600/20 bg-amber-50 px-2.5 py-2 text-[11px] leading-relaxed text-amber-800">
                   Cash on Delivery — payment will be marked Paid once the order is delivered.
@@ -211,6 +231,66 @@ export function OrderDetailPanel({ orderNumber }: { orderNumber: string }) {
           </div>
         </div>
       </div>
+
+      {(statusHistory.length > 0 || assignmentHistory.length > 0) && (
+        <div className="mt-6 grid gap-6 border-t border-border pt-5 md:grid-cols-2">
+          <div>
+            <h4 className="m-0 text-[10px] font-medium tracking-[0.16em] text-muted uppercase">
+              Status history
+            </h4>
+            {statusHistory.length > 0 ? (
+              <ol className="mt-3 space-y-2.5 text-xs">
+                {statusHistory.map((entry) => (
+                  <li key={entry.id} className="rounded-md border border-ink/8 bg-white px-3 py-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-medium text-ink">
+                        {entry.from_status ? `${orderStatusLabel(entry.from_status)} → ` : ""}
+                        {orderStatusLabel(entry.to_status)}
+                      </span>
+                      <span className="text-[11px] text-muted">
+                        {formatDateTime(entry.created_at)}
+                      </span>
+                    </div>
+                    {entry.note ? (
+                      <p className="m-0 mt-1 text-[11px] text-muted">Note: {entry.note}</p>
+                    ) : null}
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <p className="mt-2 text-xs text-muted">No status changes recorded yet.</p>
+            )}
+          </div>
+
+          <div>
+            <h4 className="m-0 text-[10px] font-medium tracking-[0.16em] text-muted uppercase">
+              Salesman assignment history
+            </h4>
+            {assignmentHistory.length > 0 ? (
+              <ol className="mt-3 space-y-2.5 text-xs">
+                {assignmentHistory.map((entry) => (
+                  <li key={entry.id} className="rounded-md border border-ink/8 bg-white px-3 py-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-medium text-ink">
+                        {entry.from_salesman_name || "Unassigned"} →{" "}
+                        {entry.to_salesman_name || "Unassigned"}
+                      </span>
+                      <span className="text-[11px] text-muted">
+                        {formatDateTime(entry.created_at)}
+                      </span>
+                    </div>
+                    {entry.note ? (
+                      <p className="m-0 mt-1 text-[11px] text-muted">Note: {entry.note}</p>
+                    ) : null}
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <p className="mt-2 text-xs text-muted">No salesman assignment changes recorded yet.</p>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

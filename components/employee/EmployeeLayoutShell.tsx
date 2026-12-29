@@ -13,6 +13,7 @@ import {
   CalendarDays,
   CalendarOff,
   ChevronDown,
+  ClipboardList,
   Clock,
   CreditCard,
   FileText,
@@ -30,6 +31,8 @@ import {
   Trophy,
   User as UserIcon,
   UserCog,
+  UserPlus,
+  UserRoundCheck,
   Users,
   X,
 } from "lucide-react";
@@ -37,6 +40,7 @@ import { ActivityHeartbeat } from "@/components/hrm/ActivityHeartbeat";
 import { NotificationMenu } from "@/components/hrm/NotificationMenu";
 import { useLogout, useMe } from "@/hooks/api/use-auth";
 import {
+  hasPermission,
   listPermittedEcommerceSections,
   listPermittedHrmSections,
 } from "@/lib/hrm-permissions";
@@ -60,6 +64,14 @@ const EMPLOYEE_NAV_ITEMS: EmployeeNavItem[] = [
   { label: "Activity", href: "/employee/activity", icon: Activity },
   { label: "Notifications", href: "/employee/notifications", icon: Bell },
   { label: "My Profile", href: "/employee/profile", icon: UserIcon },
+];
+
+const SALESMAN_NAV_ITEMS: EmployeeNavItem[] = [
+  { label: "Salesman Dashboard", href: "/employee/salesman", icon: LayoutDashboard, exact: true },
+  { label: "Order Desk", href: "/employee/salesman/orders", icon: ClipboardList },
+  { label: "Follow-ups", href: "/employee/salesman/followups", icon: CalendarDays },
+  { label: "My Customers", href: "/employee/salesman/customers", icon: UserPlus },
+  { label: "My Performance", href: "/employee/salesman/performance", icon: Trophy },
 ];
 
 const HRM_SECTION_ICONS: Partial<Record<HrmModuleKey, typeof LayoutDashboard>> = {
@@ -100,6 +112,11 @@ const PAGE_TITLES: Record<string, string> = {
   "/employee/activity": "Activity Log",
   "/employee/notifications": "Notifications",
   "/employee/profile": "My Profile",
+  "/employee/salesman": "Salesman Dashboard",
+  "/employee/salesman/orders": "Salesman Order Desk",
+  "/employee/salesman/followups": "Customer Follow-ups",
+  "/employee/salesman/customers": "My Customers",
+  "/employee/salesman/performance": "Salesman Performance",
 };
 
 function getPageTitle(pathname: string): string {
@@ -170,6 +187,7 @@ export function EmployeeLayoutShell({ children }: { children: ReactNode }) {
   const permittedEcommerceSections = listPermittedEcommerceSections(role, permissions);
   const permittedHrmSections = listPermittedHrmSections(role, permissions);
   const permittedStaffSections = [...permittedEcommerceSections, ...permittedHrmSections];
+  const isSalesman = Boolean(employee?.is_salesman) && hasPermission(role, permissions, "salesman", "view");
 
   const renderSidebarContent = () => (
     <div className="flex h-full flex-col bg-ink text-white">
@@ -226,6 +244,40 @@ export function EmployeeLayoutShell({ children }: { children: ReactNode }) {
             })}
           </ul>
         </div>
+
+        {isSalesman ? (
+          <div>
+            <p className="mb-2 flex items-center gap-1.5 px-3 text-[10px] font-semibold tracking-[0.16em] text-white/40 uppercase">
+              <UserRoundCheck className="size-3" />
+              Salesman
+            </p>
+            <ul className="space-y-1">
+              {SALESMAN_NAV_ITEMS.map((item) => {
+                const Icon = item.icon;
+                const active = isPathActive(pathname, item.href, item.exact);
+                return (
+                  <li key={item.href}>
+                    <Link
+                      href={item.href}
+                      onClick={() => setMobileOpen(false)}
+                      className={cn(
+                        "flex items-center gap-3 rounded-lg px-3 py-2.5 text-[13.5px] transition-colors",
+                        active
+                          ? "bg-white font-medium text-ink shadow-xs"
+                          : "text-white/75 hover:bg-white/8 hover:text-white",
+                      )}
+                    >
+                      <Icon
+                        className={cn("size-4 shrink-0", active ? "text-ink" : "text-white/70")}
+                      />
+                      <span className="truncate">{item.label}</span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ) : null}
 
         {permittedStaffSections.length > 0 ? (
           <div>

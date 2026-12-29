@@ -1,14 +1,17 @@
 "use client";
 
-import { Suspense, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   Banknote,
   CheckCircle2,
   CircleSlash,
   Clock,
+  ExternalLink,
   Info,
   Plus,
   ReceiptText,
+  RefreshCw,
   ShieldCheck,
   Trash2,
   Wallet,
@@ -23,7 +26,7 @@ import {
   usePayoutDetail,
   usePayoutProviders,
   usePayouts,
-  useSettlePayout,
+  useVerifyStripePayout,
 } from "@/hooks/api/use-hrm";
 import { useHrmCan, useHrmRole } from "@/hooks/use-hrm-can";
 import { getApiErrorMessage } from "@/lib/api/client";
@@ -31,14 +34,22 @@ import {
   formatDateTime,
   formatMoney,
   humanize,
-  isoToLocalDateTime,
-  localDateTimeToIso,
   makeIdempotencyKey,
   monthLabel,
 } from "@/lib/hrm-format";
-import type { PayrollPayout } from "@/lib/api/types";
+import type {
+  PayoutProviderCode,
+  PayrollPayout,
+} from "@/lib/api/types";
 import { PermissionGate } from "@/components/hrm/PermissionGate";
 import { Pagination } from "@/components/common/Pagination";
+import {
+  normalizePayoutProviders,
+  PayoutPaymentBadge,
+  payoutPaymentStatusLabel,
+  payoutProviderLabel,
+  payoutVerificationNote,
+} from "@/components/hrm/PayoutStatus";
 import {
   Badge,
   Card,
@@ -54,17 +65,9 @@ import {
   Tabs,
 } from "@/components/hrm/ui";
 
-const PAYMENT_METHODS = [
-  "bank_transfer",
-  "bkash",
-  "nagad",
-  "rocket",
-  "cash",
-  "cheque",
-  "other",
-];
-
 function PayoutsContent() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const canCreate = useHrmCan("hrm_payments", "create");
   const canUpdate = useHrmCan("hrm_payments", "update");
   const { role } = useHrmRole();
@@ -79,14 +82,20 @@ function PayoutsContent() {
   const [statusFilter, setStatusFilter] = useState<
     "pending" | "paid" | "failed" | "cancelled" | ""
   >("");
+  const [providerFilter, setProviderFilter] = useState<PayoutProviderCode | "">("");
+  const [paymentStatusFilter, setPaymentStatusFilter] = useState<
+    "pending" | "paid" | "failed" | "cancelled" | "employee_confirmed" | ""
+  >("");
 
   const filters = useMemo(
     () => ({
       page,
       limit,
       ...(statusFilter ? { status: statusFilter } : {}),
+      ...(providerFilter ? { provider: providerFilter } : {}),
+      ...(paymentStatusFilter ? { payment_status: paymentStatusFilter } : {}),
     }),
-    [page, limit, statusFilter],
+    [page, limit, statusFilter, providerFilter, paymentStatusFilter],
   );
 
   const {
@@ -100,17 +109,120 @@ function PayoutsContent() {
   const pagination = payoutData?.pagination;
 
   const { data: providersData } = usePayoutProviders();
-  const providers = providersData?.providers ?? [];
-  const configuredProviders = providers.filter((p) => p.configured);
+  const providers = useMemo(
+    () => normalizePayoutProviders(providersData?.providers),
+    [providersData],
+  );
+  const stripeProvider = providers.find((p) => p.code === "stripe")!;
 
+  const verifyPayout = useVerifyStripePayout();
   const createPayout = useCreatePayout();
-  const settlePayout = useSettlePayout();
   const cancelPayout = useCancelPayout();
   const deletePayout = useDeletePayout();
   const [deleteTarget, setDeleteTarget] = useState<PayrollPayout | null>(null);
 
+  /* ------------------- Stripe return handling (backend verified) -------- */
+  const returnedPayoutId = searchParams.get("payout_id") ?? "";
+  const returnedSessionId = searchParams.get("stripe_session_id") ?? "";
+  const stripeCancelled = searchParams.get("stripe_cancelled") === "1";
+  const handledReturnRef = useRef<string | null>(null);
+  const [returnNotice, setReturnNotice] = useState<{
+    tone: "success" | "warning" | "danger" | "info";
+    message: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (stripeCancelled) {
+      const key = `cancelled:${returnedPayoutId}`;
+      if (handledReturnRef.current === key) return;
+      handledReturnRef.current = key;
+      setReturnNotice({
+        tone: "warning",
+        message:
+          "Stripe Checkout was cancelled. No payment was confirmed and the payout remains pending — retry Checkout from the payout row or cancel the payout.",
+      });
+      router.replace("/admin/hrm/payouts");
+      return;
+    }
+    if (!returnedPayoutId) return;
+    const key = `verify:${returnedPayoutId}:${returnedSessionId}`;
+    if (handledReturnRef.current === key) return;
+    handledReturnRef.current = key;
+
+    // The browser return URL is never trusted on its own. The backend checks
+    // the Checkout Session directly with Stripe before marking anything paid.
+    setReturnNotice({
+      tone: "info",
+      message: "Verifying the Stripe Checkout Session with the backend...",
+    });
+    verifyPayout.mutate(returnedPayoutId, {
+      onSuccess: (detail) => {
+        const p = detail.payout;
+        const sessionMismatch =
+          Boolean(returnedSessionId) &&
+          Boolean(p.stripe_checkout_session_id) &&
+          returnedSessionId !== p.stripe_checkout_session_id;
+        if (sessionMismatch) {
+          setReturnNotice({
+            tone: "danger",
+            message:
+              "The Stripe return did not match the Checkout Session attached to this payout. Nothing was marked paid.",
+          });
+          toast.error("Stripe session mismatch. Payout was not marked paid.");
+        } else if (p.status === "paid") {
+          setReturnNotice({
+            tone: "success",
+            message: `Stripe payment verified for ${p.employee_name ?? "the employee"}. Payout marked as paid.`,
+          });
+          toast.success("Stripe payment verified. Payout marked as paid.");
+        } else {
+          setReturnNotice({
+            tone: "warning",
+            message: `Stripe payment is not complete yet (${payoutPaymentStatusLabel(
+              p,
+            )}). The payout stays pending until Stripe confirms the payment.`,
+          });
+          toast.message("Stripe payment is not complete yet. Status re-checked with the backend.");
+        }
+        router.replace("/admin/hrm/payouts");
+      },
+      onError: (err) => {
+        setReturnNotice({
+          tone: "danger",
+          message: getApiErrorMessage(
+            err,
+            "Unable to verify the Stripe Checkout Session with the backend.",
+          ),
+        });
+        toast.error(getApiErrorMessage(err));
+        router.replace("/admin/hrm/payouts");
+      },
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [returnedPayoutId, returnedSessionId, stripeCancelled]);
+
+  const verifyingId = verifyPayout.isPending ? verifyPayout.variables : null;
+
+  const handleVerify = (payout: PayrollPayout) => {
+    verifyPayout.mutate(payout.id, {
+      onSuccess: (detail) => {
+        if (detail.payout.status === "paid") {
+          toast.success("Stripe payment verified. Payout marked as paid.");
+        } else {
+          toast.message(
+            `Stripe status re-checked: ${payoutPaymentStatusLabel(
+              detail.payout,
+            )}. Payout was not marked paid.`,
+          );
+        }
+      },
+      onError: (err) => toast.error(getApiErrorMessage(err)),
+    });
+  };
+
   /* ---------------------------- Create payout --------------------------- */
   const [createOpen, setCreateOpen] = useState(false);
+  const [createKey, setCreateKey] = useState("");
   const { data: runsData } = useHrmPayrollRuns({ status: "approved", page: 1, limit: 50 });
   const approvedRuns = runsData?.runs ?? [];
   const [selectedRunId, setSelectedRunId] = useState("");
@@ -121,28 +233,34 @@ function PayoutsContent() {
         (item) =>
           item.status === "approved" &&
           Number(item.net_pay) > 0 &&
-          (!item.payout_id || item.payout_status === "cancelled" || item.payout_status === "failed"),
+          (!item.payout_id ||
+            item.payout_status === "cancelled" ||
+            item.payout_status === "failed"),
       ),
     [runDetail],
   );
 
-  const [payoutForm, setPayoutForm] = useState({
+  const [payoutForm, setPayoutForm] = useState<{
+    payroll_item_id: string;
+    provider: PayoutProviderCode;
+    destination_masked: string;
+    note: string;
+  }>({
     payroll_item_id: "",
-    provider: "manual",
+    provider: "cash",
     destination_masked: "",
-    stripe_account_id: "",
     note: "",
   });
 
   const openCreate = () => {
     setPayoutForm({
       payroll_item_id: "",
-      provider: "manual",
+      provider: stripeProvider.configured ? "stripe" : "cash",
       destination_masked: "",
-      stripe_account_id: "",
       note: "",
     });
     setSelectedRunId(approvedRuns[0]?.id ?? "");
+    setCreateKey(makeIdempotencyKey("payout"));
     setCreateOpen(true);
   };
 
@@ -155,37 +273,51 @@ function PayoutsContent() {
       return;
     }
     if (!providerIsConfigured) {
-      toast.error("The selected payout provider is not configured.");
-      return;
-    }
-    if (payoutForm.provider === "stripe" && !payoutForm.stripe_account_id.trim()) {
-      toast.error("Stripe payouts require a connected account id (acct_...).");
+      toast.error(
+        payoutForm.provider === "stripe"
+          ? "Stripe Checkout is not configured. Add Stripe credentials in payment settings or use Cash."
+          : "The selected payout method is not available.",
+      );
       return;
     }
     createPayout.mutate(
       {
         payroll_item_id: payoutForm.payroll_item_id,
-        provider: payoutForm.provider as "manual" | "stripe",
+        provider: payoutForm.provider,
         ...(payoutForm.destination_masked.trim()
           ? { destination_masked: payoutForm.destination_masked.trim() }
           : {}),
-        ...(payoutForm.provider === "stripe"
-          ? { stripe_account_id: payoutForm.stripe_account_id.trim() }
-          : {}),
         ...(payoutForm.note.trim() ? { note: payoutForm.note.trim() } : {}),
-        idempotency_key: makeIdempotencyKey(`payout-${payoutForm.payroll_item_id}`),
+        idempotency_key: createKey || makeIdempotencyKey("payout"),
       },
       {
         onSuccess: (result) => {
-          if (result.duplicate) {
-            toast.success("Existing payout returned for this payroll item.");
-          } else if (result.payout.status === "paid") {
-            toast.success("Payout confirmed by the payment provider and marked as paid.");
-          } else {
-            toast.success(
-              "Payout instruction created. Settle it after executing the real payment.",
-            );
+          const payout = result.payout;
+          if (payout.provider === "stripe") {
+            const checkoutUrl = payout.stripe_checkout_url;
+            if (payout.status === "pending" && checkoutUrl) {
+              toast.message("Redirecting to Stripe Checkout to complete the payout...");
+              window.location.assign(checkoutUrl);
+              return;
+            }
+            if (payout.status === "paid") {
+              toast.success("Payout is already verified as paid.");
+            } else if (result.duplicate) {
+              toast.message("Existing payout returned for this payroll item.");
+            } else {
+              toast.error(
+                "Payout was created but no Stripe Checkout URL was returned. Re-check its status before retrying.",
+              );
+            }
+            setCreateOpen(false);
+            return;
           }
+
+          toast.success(
+            result.duplicate
+              ? "Existing cash payout returned for this payroll item."
+              : "Cash payout created. A secure confirmation link was emailed to the employee. Awaiting employee confirmation.",
+          );
           setCreateOpen(false);
         },
         onError: (err) => toast.error(getApiErrorMessage(err)),
@@ -197,62 +329,13 @@ function PayoutsContent() {
   const [detailId, setDetailId] = useState<string | null>(null);
   const { data: detailData, isLoading: detailLoading } = usePayoutDetail(detailId ?? undefined);
 
-  /* ------------------------------ Settle -------------------------------- */
-  const [settleTarget, setSettleTarget] = useState<PayrollPayout | null>(null);
-  const [settleForm, setSettleForm] = useState({
-    provider_reference: "",
-    payment_method: "bank_transfer",
-    paid_at: isoToLocalDateTime(new Date().toISOString()),
-    note: "",
-    destination_masked: "",
-  });
-
-  const openSettle = (payout: PayrollPayout) => {
-    setSettleTarget(payout);
-    setSettleForm({
-      provider_reference: "",
-      payment_method: payout.payment_method ?? "bank_transfer",
-      paid_at: isoToLocalDateTime(new Date().toISOString()),
-      note: payout.note ?? "",
-      destination_masked: payout.destination_masked ?? "",
-    });
-  };
-
-  const submitSettle = () => {
-    if (!settleTarget) return;
-    if (!settleForm.provider_reference.trim()) {
-      toast.error("A real external payment reference is required.");
-      return;
-    }
-    if (!settleForm.payment_method.trim()) {
-      toast.error("Payment method is required.");
-      return;
-    }
-    settlePayout.mutate(
-      {
-        id: settleTarget.id,
-        payload: {
-          provider_reference: settleForm.provider_reference.trim(),
-          payment_method: settleForm.payment_method.trim(),
-          ...(settleForm.paid_at ? { paid_at: localDateTimeToIso(settleForm.paid_at) } : {}),
-          ...(settleForm.note.trim() ? { note: settleForm.note.trim() } : {}),
-          ...(settleForm.destination_masked.trim()
-            ? { destination_masked: settleForm.destination_masked.trim() }
-            : {}),
-        },
-      },
-      {
-        onSuccess: () => {
-          toast.success("Payout settled. Ledger entries recorded and payroll updated.");
-          setSettleTarget(null);
-        },
-        onError: (err) => toast.error(getApiErrorMessage(err)),
-      },
-    );
-  };
-
   const handleCancel = (payout: PayrollPayout) => {
-    const note = window.prompt("Cancel this pending payout? Optional reason:", "");
+    const note = window.prompt(
+      payout.provider === "stripe"
+        ? "Cancel this pending Stripe payout? The Checkout Session will be expired. Optional reason:"
+        : "Cancel this pending cash payout? The employee's confirmation link will stop working. Optional reason:",
+      "",
+    );
     if (note === null) return;
     cancelPayout.mutate(
       { id: payout.id, note: note.trim() || undefined },
@@ -288,11 +371,27 @@ function PayoutsContent() {
     .filter((p) => p.status === "paid")
     .reduce((sum, p) => sum + Number(p.amount), 0);
 
+  const resetFilters = () => {
+    setStatusFilter("");
+    setProviderFilter("");
+    setPaymentStatusFilter("");
+    setPage(1);
+  };
+
+  const returnNoticeClasses =
+    returnNotice?.tone === "success"
+      ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+      : returnNotice?.tone === "danger"
+        ? "border-red-200 bg-red-50 text-red-700"
+        : returnNotice?.tone === "warning"
+          ? "border-amber-200 bg-amber-50 text-amber-800"
+          : "border-sky-200 bg-sky-50 text-sky-800";
+
   return (
     <div className="space-y-5">
       <PageHeader
         title="Payments & Payouts"
-        description="Disburse approved payroll items, record real settlement references and review the double-entry payout ledger. Only configured providers can be used; no payout is marked paid without real confirmation."
+        description="Pay approved payroll items using Stripe Checkout (verified by Stripe) or Cash (employee confirmation via a secure expiring email link). Only approved payroll runs can be paid; nothing is marked paid without Stripe verification or employee confirmation."
         actions={
           canCreate ? (
             <button
@@ -300,39 +399,57 @@ function PayoutsContent() {
               onClick={openCreate}
               className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-ink px-3.5 py-2 text-sm font-medium text-white hover:bg-ink/90"
             >
-              <Plus className="size-4" /> Create Payout
+              <Plus className="size-4" /> Create Payment
             </button>
           ) : null
         }
       />
 
+      {returnNotice ? (
+        <div
+          className={`flex items-start justify-between gap-3 rounded-lg border px-4 py-3 text-xs ${returnNoticeClasses}`}
+        >
+          <span className="flex items-start gap-2">
+            <Info className="mt-0.5 size-4 shrink-0" />
+            <span>{returnNotice.message}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setReturnNotice(null)}
+            className="cursor-pointer text-[11px] font-medium underline"
+          >
+            Dismiss
+          </button>
+        </div>
+      ) : null}
+
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <StatCard
-          label="Payouts on page"
+          label="Payouts"
           value={pagination?.total ?? payouts.length}
-          sub="All recorded payout instructions"
+          sub="All recorded payouts"
           icon={ReceiptText}
         />
         <StatCard
           label="Pending"
           value={pendingCount}
-          sub={`${formatMoney(pendingAmount)} awaiting settlement`}
+          sub={`${formatMoney(pendingAmount)} awaiting payment`}
           icon={Clock}
           tone="warning"
         />
         <StatCard
           label="Paid"
           value={paidCount}
-          sub={`${formatMoney(paidAmount)} confirmed`}
+          sub={`${formatMoney(paidAmount)} verified or confirmed`}
           icon={CheckCircle2}
           tone="success"
         />
         <StatCard
-          label="Configured providers"
-          value={configuredProviders.length}
-          sub={configuredProviders.map((p) => p.displayName).join(", ") || "None configured"}
+          label="Stripe Checkout"
+          value={stripeProvider.configured ? "Ready" : "Not configured"}
+          sub="Cash is always available"
           icon={Wallet}
-          tone="info"
+          tone={stripeProvider.configured ? "info" : "neutral"}
         />
       </div>
 
@@ -341,13 +458,13 @@ function PayoutsContent() {
         onChange={setTab}
         items={[
           { id: "payouts", label: "Payouts", count: pagination?.total },
-          { id: "providers", label: "Providers", count: providers.length },
+          { id: "providers", label: "Methods", count: providers.length },
         ]}
       />
 
       {tab === "payouts" ? (
         <Card>
-          <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3 lg:grid-cols-4">
             <Field label="Status">
               <select
                 value={statusFilter}
@@ -367,16 +484,59 @@ function PayoutsContent() {
                 ))}
               </select>
             </Field>
-            <div className="flex items-end">
-              <button
-                type="button"
-                onClick={() => {
-                  setStatusFilter("");
+            <Field label="Method">
+              <select
+                value={providerFilter}
+                onChange={(e) => {
+                  setProviderFilter(e.target.value as PayoutProviderCode | "");
                   setPage(1);
                 }}
+                className={selectClass}
+              >
+                <option value="">All methods</option>
+                <option value="stripe">Stripe Checkout</option>
+                <option value="cash">Cash (employee confirmation)</option>
+              </select>
+            </Field>
+            <Field label="Payment status">
+              <select
+                value={paymentStatusFilter}
+                onChange={(e) => {
+                  setPaymentStatusFilter(
+                    e.target.value as
+                      | "pending"
+                      | "paid"
+                      | "failed"
+                      | "cancelled"
+                      | "employee_confirmed"
+                      | "",
+                  );
+                  setPage(1);
+                }}
+                className={selectClass}
+              >
+                <option value="">All payment statuses</option>
+                <option value="pending">Pending</option>
+                <option value="paid">Paid (Stripe verified)</option>
+                <option value="employee_confirmed">Employee confirmed (cash)</option>
+                <option value="failed">Failed</option>
+                <option value="cancelled">Cancelled</option>
+              </select>
+            </Field>
+            <div className="flex items-end gap-2">
+              <button
+                type="button"
+                onClick={resetFilters}
                 className="cursor-pointer rounded-lg border border-ink/15 bg-white px-4 py-2 text-sm font-medium text-ink hover:bg-nav"
               >
                 Reset Filters
+              </button>
+              <button
+                type="button"
+                onClick={() => refetch()}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-ink/15 bg-white px-3 py-2 text-sm font-medium text-ink hover:bg-nav"
+              >
+                <RefreshCw className="size-3.5" /> Refresh
               </button>
             </div>
           </div>
@@ -399,7 +559,7 @@ function PayoutsContent() {
           ) : payouts.length === 0 ? (
             <EmptyState
               title="No payouts found"
-              description="Create a payout from an approved payroll run, or adjust the filters."
+              description="Create a payment from an approved payroll item, or adjust the filters."
               icon={Banknote}
             />
           ) : (
@@ -410,8 +570,9 @@ function PayoutsContent() {
                     <th className="px-4 py-2.5">Employee</th>
                     <th className="px-4 py-2.5">Period</th>
                     <th className="px-4 py-2.5">Amount</th>
-                    <th className="px-4 py-2.5">Provider</th>
-                    <th className="px-4 py-2.5">Status</th>
+                    <th className="px-4 py-2.5">Method</th>
+                    <th className="px-4 py-2.5">Payment status</th>
+                    <th className="px-4 py-2.5">Payout status</th>
                     <th className="px-4 py-2.5">Reference</th>
                     <th className="px-4 py-2.5">Created</th>
                     <th className="px-4 py-2.5 text-right">Actions</th>
@@ -432,20 +593,38 @@ function PayoutsContent() {
                       <td className="px-4 py-3 text-xs font-medium text-ink tabular-nums whitespace-nowrap">
                         {formatMoney(p.amount, p.currency)}
                       </td>
-                      <td className="px-4 py-3 text-xs text-ink capitalize">
-                        {humanize(p.provider)}
+                      <td className="px-4 py-3">
+                        <p className="text-xs font-medium text-ink">
+                          {payoutProviderLabel(p.provider)}
+                        </p>
+                        <p className="text-[10px] text-muted">
+                          {p.provider === "stripe"
+                            ? "Gateway verified by Stripe"
+                            : "Employee confirmation only"}
+                        </p>
+                      </td>
+                      <td className="px-4 py-3">
+                        <PayoutPaymentBadge payout={p} />
+                        <p className="mt-1 max-w-[190px] text-[10px] leading-snug text-muted">
+                          {p.provider === "stripe" && p.stripe_payment_status
+                            ? `Stripe: ${humanize(p.stripe_payment_status)}`
+                            : payoutVerificationNote(p)}
+                        </p>
                       </td>
                       <td className="px-4 py-3">
                         <Badge tone={statusTone(p.status)}>{humanize(p.status)}</Badge>
                       </td>
-                      <td className="max-w-[180px] truncate px-4 py-3 text-xs text-muted" title={p.provider_reference ?? undefined}>
-                        {p.provider_reference || "—"}
+                      <td
+                        className="max-w-[180px] truncate px-4 py-3 text-xs text-muted"
+                        title={p.transaction_reference ?? p.provider_reference ?? undefined}
+                      >
+                        {p.transaction_reference || p.provider_reference || "—"}
                       </td>
                       <td className="px-4 py-3 text-xs text-muted whitespace-nowrap">
                         {formatDateTime(p.created_at)}
                       </td>
                       <td className="px-4 py-3">
-                        <div className="flex items-center justify-end gap-1.5">
+                        <div className="flex flex-wrap items-center justify-end gap-1.5">
                           <button
                             type="button"
                             onClick={() => setDetailId(p.id)}
@@ -453,24 +632,40 @@ function PayoutsContent() {
                           >
                             Details
                           </button>
-                          {p.status === "pending" && canUpdate && p.provider === "manual" ? (
+                          {p.status === "pending" && p.provider === "stripe" && canUpdate ? (
                             <>
                               <button
                                 type="button"
-                                onClick={() => openSettle(p)}
-                                className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-medium text-emerald-700 hover:bg-emerald-100"
+                                onClick={() => handleVerify(p)}
+                                disabled={verifyPayout.isPending}
+                                className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-sky-200 bg-sky-50 px-2 py-1 text-[11px] font-medium text-sky-700 hover:bg-sky-100 disabled:opacity-50"
                               >
-                                <ShieldCheck className="size-3" /> Settle
+                                <RefreshCw
+                                  className={`size-3 ${verifyingId === p.id ? "animate-spin" : ""}`}
+                                />
+                                {verifyingId === p.id ? "Verifying..." : "Verify Stripe"}
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => handleCancel(p)}
-                                disabled={cancelPayout.isPending}
-                                className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-700 hover:bg-amber-100 disabled:opacity-50"
-                              >
-                                <CircleSlash className="size-3" /> Cancel
-                              </button>
+                              {p.stripe_checkout_url ? (
+                                <a
+                                  href={p.stripe_checkout_url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 rounded-md border border-ink/12 px-2 py-1 text-[11px] font-medium text-ink hover:bg-nav"
+                                >
+                                  <ExternalLink className="size-3" /> Checkout
+                                </a>
+                              ) : null}
                             </>
+                          ) : null}
+                          {p.status === "pending" && canUpdate ? (
+                            <button
+                              type="button"
+                              onClick={() => handleCancel(p)}
+                              disabled={cancelPayout.isPending}
+                              className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-700 hover:bg-amber-100 disabled:opacity-50"
+                            >
+                              <CircleSlash className="size-3" /> Cancel
+                            </button>
                           ) : null}
                           {canDelete ? (
                             <button
@@ -510,55 +705,60 @@ function PayoutsContent() {
 
       {tab === "providers" ? (
         <Card
-          title="Payout Providers"
-          description="Provider availability is resolved on the server. Only providers with real credentials can be selected for payouts."
+          title="Payout Methods"
+          description="Only two payout methods are supported: Stripe Checkout and Cash (employee confirmation)."
         >
-          {providers.length === 0 ? (
-            <EmptyState title="No payout providers registered" icon={Wallet} />
-          ) : (
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              {providers.map((provider) => (
-                <div
-                  key={provider.code}
-                  className="rounded-xl border border-ink/8 bg-white p-4"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <p className="text-sm font-semibold text-ink">{provider.displayName}</p>
-                      <p className="mt-0.5 text-[11px] text-muted uppercase">
-                        {provider.code} · {provider.manual ? "Manual" : "Automated"}
-                      </p>
-                    </div>
-                    <Badge tone={provider.configured ? "success" : "neutral"}>
-                      {provider.configured ? "Configured" : "Not configured"}
-                    </Badge>
-                  </div>
-                  {provider.description ? (
-                    <p className="mt-3 text-xs leading-relaxed text-muted">
-                      {provider.description}
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            {providers.map((provider) => (
+              <div key={provider.code} className="rounded-xl border border-ink/8 bg-white p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-sm font-semibold text-ink">{provider.displayName}</p>
+                    <p className="mt-0.5 text-[11px] text-muted uppercase">
+                      {provider.code === "stripe"
+                        ? "Stripe Checkout · Gateway verified"
+                        : "Cash · Employee confirmation"}
                     </p>
-                  ) : null}
+                  </div>
+                  <Badge tone={provider.configured ? "success" : "neutral"}>
+                    {provider.configured ? "Available" : "Not configured"}
+                  </Badge>
                 </div>
-              ))}
-            </div>
-          )}
-          {!configuredProviders.some((p) => p.code === "stripe") ? (
-            <p className="mt-4 flex items-start gap-2 rounded-lg bg-nav/60 px-4 py-3 text-xs text-muted">
+                {provider.description ? (
+                  <p className="mt-3 text-xs leading-relaxed text-muted">{provider.description}</p>
+                ) : null}
+                <div className="mt-3 rounded-lg bg-nav/50 px-3 py-2 text-[11px] text-muted">
+                  {provider.code === "stripe"
+                    ? "Admin is redirected to Stripe Checkout. Paid status is set only after Stripe webhook or backend Checkout Session verification."
+                    : "The employee receives a secure expiring email link. Make Payment records employee confirmation that cash was received — it is not a gateway-verified transfer."}
+                </div>
+              </div>
+            ))}
+          </div>
+          {!stripeProvider.configured ? (
+            <p className="mt-4 flex items-start gap-2 rounded-lg bg-amber-50 px-4 py-3 text-xs text-amber-800">
               <Info className="mt-0.5 size-4 shrink-0" />
-              Stripe payouts are hidden until a Stripe secret key is configured in payment settings.
-              Manual settlement requires a real external reference before a payout can be marked
-              paid.
+              Stripe Checkout is unavailable until a Stripe secret key (and webhook secret for
+              automatic confirmation) is configured in payment settings. Cash payouts remain
+              available and require employee confirmation via the secure emailed link.
             </p>
-          ) : null}
+          ) : (
+            <p className="mt-4 flex items-start gap-2 rounded-lg bg-nav/60 px-4 py-3 text-xs text-muted">
+              <ShieldCheck className="mt-0.5 size-4 shrink-0" />
+              Stripe payments are confirmed via the shared Stripe webhook or backend Checkout
+              Session verification. Cash payouts are confirmed only by the employee through their
+              secure link and are clearly labelled as employee-confirmed, not gateway-verified.
+            </p>
+          )}
         </Card>
       ) : null}
 
-      {/* Create payout modal */}
+      {/* Create payment modal */}
       <Modal
         open={createOpen}
         onClose={() => setCreateOpen(false)}
-        title="Create Payout"
-        description="Create a payout instruction for an approved payroll item. Automated providers only mark paid after real provider confirmation."
+        title="Create Payment"
+        description="Pay an approved payroll item using Stripe Checkout or Cash (employee confirmation)."
         size="lg"
         footer={
           <>
@@ -572,10 +772,16 @@ function PayoutsContent() {
             <button
               type="button"
               onClick={submitCreate}
-              disabled={createPayout.isPending}
+              disabled={createPayout.isPending || !providerIsConfigured}
               className="cursor-pointer rounded-lg bg-ink px-4 py-2 text-sm font-medium text-white hover:bg-ink/90 disabled:opacity-60"
             >
-              {createPayout.isPending ? "Creating..." : "Create Payout"}
+              {createPayout.isPending
+                ? payoutForm.provider === "stripe"
+                  ? "Starting Stripe Checkout..."
+                  : "Sending confirmation email..."
+                : payoutForm.provider === "stripe"
+                  ? "Proceed to Stripe Checkout"
+                  : "Send Cash Confirmation Email"}
             </button>
           </>
         }
@@ -622,21 +828,60 @@ function PayoutsContent() {
               ))}
             </select>
           </Field>
-          <Field label="Provider" required>
-            <select
-              value={payoutForm.provider}
-              onChange={(e) => setPayoutForm({ ...payoutForm, provider: e.target.value })}
-              className={selectClass}
-            >
-              {providers.map((p) => (
-                <option key={p.code} value={p.code} disabled={!p.configured}>
-                  {p.displayName}
-                  {p.configured ? "" : " (not configured)"}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Destination (masked)" hint="e.g. bKash •••• 1234 or Bank •••• 5678">
+
+          <div className="sm:col-span-2">
+            <p className="mb-2 text-xs font-medium text-ink">Payment method</p>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {providers.map((provider) => {
+                const selected = payoutForm.provider === provider.code;
+                const code = provider.code as PayoutProviderCode;
+                return (
+                  <button
+                    key={code}
+                    type="button"
+                    onClick={() =>
+                      setPayoutForm((prev) => ({ ...prev, provider: code }))
+                    }
+                    disabled={!provider.configured}
+                    className={`cursor-pointer rounded-xl border p-4 text-left transition-colors ${
+                      selected
+                        ? "border-ink bg-ink/[0.03] ring-1 ring-ink"
+                        : "border-ink/12 bg-white hover:bg-nav/40"
+                    } disabled:cursor-not-allowed disabled:opacity-60`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="text-xs font-semibold text-ink">
+                        {provider.displayName}
+                      </span>
+                      <Badge tone={provider.configured ? "success" : "neutral"}>
+                        {provider.configured
+                          ? code === "stripe"
+                            ? "Gateway verified"
+                            : "Employee confirmed"
+                          : "Not configured"}
+                      </Badge>
+                    </div>
+                    <p className="mt-2 text-[11px] leading-relaxed text-muted">
+                      {code === "stripe"
+                        ? "Redirects you to a real Stripe Checkout Session. Marked paid only after Stripe verifies the payment."
+                        : "Emails the employee a secure expiring link to Make Payment or Cancel. Records employee confirmation only — not a gateway-verified transfer."}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+            {!stripeProvider.configured ? (
+              <p className="mt-2 text-[11px] text-amber-700">
+                Stripe Checkout is not configured. Configure Stripe in payment settings or use Cash.
+              </p>
+            ) : null}
+          </div>
+
+          <Field
+            label="Destination (masked, optional)"
+            hint="Shown for reference only, e.g. Cash in hand or Bank •••• 1234"
+            className="sm:col-span-2"
+          >
             <input
               value={payoutForm.destination_masked}
               onChange={(e) =>
@@ -646,23 +891,6 @@ function PayoutsContent() {
               placeholder="Masked destination"
             />
           </Field>
-          {payoutForm.provider === "stripe" ? (
-            <Field
-              label="Stripe connected account id"
-              required
-              hint="Destination acct_... for the employee's Stripe connected account."
-              className="sm:col-span-2"
-            >
-              <input
-                value={payoutForm.stripe_account_id}
-                onChange={(e) =>
-                  setPayoutForm({ ...payoutForm, stripe_account_id: e.target.value })
-                }
-                className={inputClass}
-                placeholder="acct_..."
-              />
-            </Field>
-          ) : null}
           <Field label="Note (optional)" className="sm:col-span-2">
             <textarea
               rows={2}
@@ -675,162 +903,148 @@ function PayoutsContent() {
         </div>
       </Modal>
 
-      {/* Settle payout modal */}
-      <Modal
-        open={Boolean(settleTarget)}
-        onClose={() => setSettleTarget(null)}
-        title="Settle Manual Payout"
-        description={
-          settleTarget
-            ? `${settleTarget.employee_name ?? ""} · ${formatMoney(settleTarget.amount, settleTarget.currency)}`
-            : undefined
-        }
-        footer={
-          <>
-            <button
-              type="button"
-              onClick={() => setSettleTarget(null)}
-              className="cursor-pointer rounded-lg border border-ink/15 bg-white px-4 py-2 text-sm font-medium text-ink hover:bg-nav"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={submitSettle}
-              disabled={settlePayout.isPending}
-              className="cursor-pointer rounded-lg bg-ink px-4 py-2 text-sm font-medium text-white hover:bg-ink/90 disabled:opacity-60"
-            >
-              {settlePayout.isPending ? "Recording..." : "Mark Paid & Record Ledger"}
-            </button>
-          </>
-        }
-      >
-        <div className="space-y-4">
-          <p className="rounded-lg bg-amber-50 px-4 py-3 text-xs text-amber-800">
-            Execute the real bank/wallet/cash transfer first, then record the genuine external
-            reference below. This action writes ledger entries and marks the payroll item paid.
-          </p>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Field label="External payment reference" required className="sm:col-span-2">
-              <input
-                value={settleForm.provider_reference}
-                onChange={(e) =>
-                  setSettleForm({ ...settleForm, provider_reference: e.target.value })
-                }
-                className={inputClass}
-                placeholder="Bank transaction id / bKash TrxID / cheque no."
-              />
-            </Field>
-            <Field label="Payment method" required>
-              <select
-                value={settleForm.payment_method}
-                onChange={(e) =>
-                  setSettleForm({ ...settleForm, payment_method: e.target.value })
-                }
-                className={selectClass}
-              >
-                {PAYMENT_METHODS.map((m) => (
-                  <option key={m} value={m}>
-                    {humanize(m)}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Paid at">
-              <input
-                type="datetime-local"
-                value={settleForm.paid_at}
-                onChange={(e) => setSettleForm({ ...settleForm, paid_at: e.target.value })}
-                className={inputClass}
-              />
-            </Field>
-            <Field label="Destination (masked)" className="sm:col-span-2">
-              <input
-                value={settleForm.destination_masked}
-                onChange={(e) =>
-                  setSettleForm({ ...settleForm, destination_masked: e.target.value })
-                }
-                className={inputClass}
-                placeholder="Account / wallet (masked)"
-              />
-            </Field>
-            <Field label="Note (optional)" className="sm:col-span-2">
-              <textarea
-                rows={2}
-                value={settleForm.note}
-                onChange={(e) => setSettleForm({ ...settleForm, note: e.target.value })}
-                className={inputClass}
-              />
-            </Field>
-          </div>
-        </div>
-      </Modal>
-
       {/* Detail modal */}
       <Modal
         open={Boolean(detailId)}
         onClose={() => setDetailId(null)}
         title="Payout Details"
-        description="Payout record and double-entry ledger."
+        description="Payout record, verification details and double-entry ledger."
         size="lg"
         footer={
-          <button
-            type="button"
-            onClick={() => setDetailId(null)}
-            className="cursor-pointer rounded-lg border border-ink/15 bg-white px-4 py-2 text-sm font-medium text-ink hover:bg-nav"
-          >
-            Close
-          </button>
+          <>
+            {detailData?.payout.status === "pending" &&
+            detailData.payout.provider === "stripe" &&
+            canUpdate ? (
+              <button
+                type="button"
+                onClick={() => handleVerify(detailData.payout)}
+                disabled={verifyPayout.isPending}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50 px-4 py-2 text-sm font-medium text-sky-700 hover:bg-sky-100 disabled:opacity-60"
+              >
+                <RefreshCw className="size-3.5" /> Verify with Stripe
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => setDetailId(null)}
+              className="cursor-pointer rounded-lg border border-ink/15 bg-white px-4 py-2 text-sm font-medium text-ink hover:bg-nav"
+            >
+              Close
+            </button>
+          </>
         }
       >
         {detailLoading || !detailData ? (
           <p className="py-8 text-center text-xs text-muted">Loading payout...</p>
         ) : (
           <div className="space-y-5">
+            <div
+              className={`rounded-lg border px-4 py-3 text-xs ${
+                detailData.payout.provider === "stripe"
+                  ? "border-sky-200 bg-sky-50 text-sky-900"
+                  : "border-amber-200 bg-amber-50 text-amber-900"
+              }`}
+            >
+              <p className="font-medium">
+                {payoutProviderLabel(detailData.payout.provider)} ·{" "}
+                {payoutPaymentStatusLabel(detailData.payout)}
+              </p>
+              <p className="mt-1">{payoutVerificationNote(detailData.payout)}</p>
+            </div>
+
             <div className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-3">
-              <div className="rounded-lg bg-nav/50 px-3 py-2.5">
-                <p className="text-[10px] tracking-wide text-muted uppercase">Employee</p>
-                <p className="mt-1 font-medium text-ink">
-                  {detailData.payout.employee_name ?? "—"}
-                </p>
-              </div>
-              <div className="rounded-lg bg-nav/50 px-3 py-2.5">
-                <p className="text-[10px] tracking-wide text-muted uppercase">Amount</p>
-                <p className="mt-1 font-medium text-ink">
-                  {formatMoney(detailData.payout.amount, detailData.payout.currency)}
-                </p>
-              </div>
-              <div className="rounded-lg bg-nav/50 px-3 py-2.5">
-                <p className="text-[10px] tracking-wide text-muted uppercase">Status</p>
-                <div className="mt-1">
+              <DetailStat label="Employee" value={detailData.payout.employee_name ?? "—"} />
+              <DetailStat
+                label="Amount"
+                value={formatMoney(detailData.payout.amount, detailData.payout.currency)}
+              />
+              <DetailStat
+                label="Period"
+                value={
+                  detailData.payout.period_year && detailData.payout.period_month
+                    ? monthLabel(detailData.payout.period_year, detailData.payout.period_month)
+                    : "—"
+                }
+              />
+              <DetailStat
+                label="Payment status"
+                value={<PayoutPaymentBadge payout={detailData.payout} />}
+              />
+              <DetailStat
+                label="Payout status"
+                value={
                   <Badge tone={statusTone(detailData.payout.status)}>
                     {humanize(detailData.payout.status)}
                   </Badge>
-                </div>
-              </div>
-              <div className="rounded-lg bg-nav/50 px-3 py-2.5">
-                <p className="text-[10px] tracking-wide text-muted uppercase">Provider</p>
-                <p className="mt-1 font-medium text-ink">{humanize(detailData.payout.provider)}</p>
-              </div>
-              <div className="rounded-lg bg-nav/50 px-3 py-2.5">
-                <p className="text-[10px] tracking-wide text-muted uppercase">Reference</p>
-                <p className="mt-1 font-medium break-all text-ink">
-                  {detailData.payout.provider_reference ?? "—"}
-                </p>
-              </div>
-              <div className="rounded-lg bg-nav/50 px-3 py-2.5">
-                <p className="text-[10px] tracking-wide text-muted uppercase">Paid at</p>
-                <p className="mt-1 font-medium text-ink">
-                  {formatDateTime(detailData.payout.paid_at)}
-                </p>
-              </div>
+                }
+              />
+              <DetailStat
+                label="Method"
+                value={payoutProviderLabel(detailData.payout.provider)}
+              />
+              <DetailStat
+                label="Transaction reference"
+                value={
+                  detailData.payout.transaction_reference ??
+                  detailData.payout.provider_reference ??
+                  "—"
+                }
+              />
+              <DetailStat
+                label="Stripe Checkout Session"
+                value={detailData.payout.stripe_checkout_session_id ?? "—"}
+                breakAll
+              />
+              <DetailStat
+                label="Stripe Payment Intent"
+                value={detailData.payout.stripe_payment_intent_id ?? "—"}
+                breakAll
+              />
+              <DetailStat
+                label="Stripe payment status"
+                value={
+                  detailData.payout.stripe_payment_status
+                    ? humanize(detailData.payout.stripe_payment_status)
+                    : "—"
+                }
+              />
+              <DetailStat label="Created" value={formatDateTime(detailData.payout.created_at)} />
+              <DetailStat
+                label="Paid at"
+                value={formatDateTime(detailData.payout.paid_at)}
+              />
+              <DetailStat
+                label="Employee confirmed at"
+                value={formatDateTime(detailData.payout.confirmed_at)}
+              />
+              <DetailStat
+                label="Cancelled at"
+                value={formatDateTime(detailData.payout.cancelled_at)}
+              />
+              <DetailStat
+                label="Destination"
+                value={detailData.payout.destination_masked ?? "—"}
+              />
             </div>
+
+            {detailData.payout.failure_reason ? (
+              <p className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-700">
+                Failure reason: {detailData.payout.failure_reason}
+              </p>
+            ) : null}
+            {detailData.payout.note ? (
+              <div className="rounded-lg border border-ink/8 px-4 py-3 text-xs">
+                <p className="text-[10px] tracking-wide text-muted uppercase">Note</p>
+                <p className="mt-1 whitespace-pre-line text-ink">{detailData.payout.note}</p>
+              </div>
+            ) : null}
 
             <div>
               <h3 className="mb-2 text-sm font-semibold text-ink">Ledger Entries</h3>
               {detailData.ledger.length === 0 ? (
                 <p className="rounded-lg border border-dashed border-ink/12 px-4 py-4 text-xs text-muted">
-                  No ledger entries yet. Ledger entries are written when the payout is settled.
+                  No ledger entries yet. Ledger entries are written when Stripe verifies the
+                  payment or the employee confirms receipt of cash.
                 </p>
               ) : (
                 <div className="overflow-x-auto rounded-lg border border-ink/8">
@@ -856,7 +1070,10 @@ function PayoutsContent() {
                             </Badge>
                           </td>
                           <td className="px-4 py-3 text-xs text-ink tabular-nums">
-                            {formatMoney(entry.amount, entry.currency ?? detailData.payout.currency)}
+                            {formatMoney(
+                              entry.amount,
+                              entry.currency ?? detailData.payout.currency,
+                            )}
                           </td>
                           <td className="px-4 py-3 text-xs text-muted">{entry.memo ?? "—"}</td>
                           <td className="px-4 py-3 text-xs text-muted whitespace-nowrap">
@@ -880,7 +1097,9 @@ function PayoutsContent() {
         title="Delete Payout"
         description={
           deleteTarget
-            ? `Delete the ${formatMoney(deleteTarget.amount, deleteTarget.currency)} payout for ${deleteTarget.employee_name ?? "this employee"}?`
+            ? `Delete the ${formatMoney(deleteTarget.amount, deleteTarget.currency)} ${payoutProviderLabel(
+                deleteTarget.provider,
+              )} payout for ${deleteTarget.employee_name ?? "this employee"}?`
             : undefined
         }
         footer={
@@ -912,11 +1131,12 @@ function PayoutsContent() {
               payout disappears from active payout lists and totals.
             </li>
             <li>
-              Pending, failed, cancelled or unpaid payouts with no ledger entries are permanently
-              deleted. A pending payout is cancelled with its provider (when applicable) before
-              deletion.
+              Pending Stripe payouts have their Checkout Session expired first (a completed Stripe
+              payment is preserved and marked paid). Pending cash payouts have their employee
+              confirmation link revoked.
             </li>
             <li>
+              Pending, failed or cancelled payouts with no ledger entries are permanently deleted.
               The payroll run, employee profile and payroll history are not deleted.
             </li>
           </ul>
@@ -926,12 +1146,39 @@ function PayoutsContent() {
   );
 }
 
+function DetailStat({
+  label,
+  value,
+  breakAll = false,
+}: {
+  label: string;
+  value: React.ReactNode;
+  breakAll?: boolean;
+}) {
+  return (
+    <div className="rounded-lg bg-nav/50 px-3 py-2.5">
+      <p className="text-[10px] tracking-wide text-muted uppercase">{label}</p>
+      <div
+        className={`mt-1 font-medium text-ink ${breakAll ? "text-[11px] break-all" : "text-xs"}`}
+      >
+        {value}
+      </div>
+    </div>
+  );
+}
+
 export default function AdminHrmPayoutsPage() {
   return (
-    <Suspense fallback={<div className="flex min-h-[40vh] items-center justify-center text-xs text-muted">Loading...</div>}>
-    <PermissionGate moduleKey="hrm_payments">
-      <PayoutsContent />
-    </PermissionGate>
+    <Suspense
+      fallback={
+        <div className="flex min-h-[40vh] items-center justify-center text-xs text-muted">
+          Loading...
+        </div>
+      }
+    >
+      <PermissionGate moduleKey="hrm_payments">
+        <PayoutsContent />
+      </PermissionGate>
     </Suspense>
   );
 }

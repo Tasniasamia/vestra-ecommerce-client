@@ -442,10 +442,16 @@ function EmployeesContent() {
                       <p className="text-[11px] text-muted">
                         {formatWorkingDays(emp.working_days, "Policy default")}
                       </p>
-                      {emp.schedule_start_time && emp.schedule_end_time ? (
+                      {emp.schedule_custom_enabled &&
+                      emp.schedule_start_time &&
+                      emp.schedule_end_time ? (
                         <p className="text-[11px] text-amber-700">
                           Custom {emp.schedule_start_time.slice(0, 5)}–
                           {emp.schedule_end_time.slice(0, 5)}
+                          {emp.schedule_break_minutes !== null &&
+                          emp.schedule_break_minutes !== undefined
+                            ? ` · break ${emp.schedule_break_minutes}m`
+                            : ""}
                         </p>
                       ) : null}
                     </td>

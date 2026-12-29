@@ -73,6 +73,8 @@ export const API_ENDPOINTS = {
   orders: {
     list: "/orders",
     adminList: "/orders/admin",
+    adminConfirm: (id: number | string) => `/orders/admin/${id}/confirm`,
+    adminAssign: (id: number | string) => `/orders/admin/${id}/assign`,
     adminUpdateStatus: (id: number | string) => `/orders/admin/${id}/status`,
     checkout: "/orders/checkout",
     confirmPayment: "/orders/confirm-payment",
@@ -253,7 +255,7 @@ export const API_ENDPOINTS = {
       list: "/hrm/payouts",
       create: "/hrm/payouts",
       detail: (id: string) => `/hrm/payouts/${id}`,
-      settle: (id: string) => `/hrm/payouts/${id}/settle`,
+      verify: (id: string) => `/hrm/payouts/${id}/verify`,
       cancel: (id: string) => `/hrm/payouts/${id}/cancel`,
       delete: (id: string) => `/hrm/payouts/${id}`,
     },
@@ -265,6 +267,11 @@ export const API_ENDPOINTS = {
     shiftTokens: {
       preview: (token: string) => `/hrm/shift-tokens/${encodeURIComponent(token)}`,
       respond: (token: string) => `/hrm/shift-tokens/${encodeURIComponent(token)}/respond`,
+    },
+    payoutTokens: {
+      preview: (token: string) => `/hrm/payout-tokens/${encodeURIComponent(token)}`,
+      confirm: (token: string) => `/hrm/payout-tokens/${encodeURIComponent(token)}/confirm`,
+      cancel: (token: string) => `/hrm/payout-tokens/${encodeURIComponent(token)}/cancel`,
     },
   },
 
@@ -292,5 +299,32 @@ export const API_ENDPOINTS = {
     notifications: "/hrm/me/notifications",
     notificationRead: (id: string) => `/hrm/me/notifications/${id}/read`,
     notificationsReadAll: "/hrm/me/notifications/read-all",
+  },
+
+  /** Salesman workspace (designated employees with the salesman permission). */
+  salesman: {
+    me: "/salesman/me",
+    dashboard: "/salesman/dashboard",
+    performance: "/salesman/performance",
+    customers: "/salesman/customers",
+    assistedRegister: "/salesman/customers/assisted",
+    followups: "/salesman/followups",
+    followup: (id: number | string) => `/salesman/followups/${id}`,
+  },
+
+  /** Admin Salesman Management (admin-only). */
+  adminSalesmen: {
+    candidates: "/admin/salesmen/candidates",
+    directory: "/admin/salesmen/directory",
+    list: "/admin/salesmen",
+    leaderboard: "/admin/salesmen/leaderboard",
+    settings: "/admin/salesmen/performance-settings",
+    followups: "/admin/salesmen/followups",
+    followup: (id: number | string) => `/admin/salesmen/followups/${id}`,
+    customers: "/admin/salesmen/customers",
+    detail: (id: string) => `/admin/salesmen/${id}`,
+    orders: (id: string) => `/admin/salesmen/${id}/orders`,
+    assign: (employeeId: string) => `/admin/salesmen/${employeeId}/assign`,
+    remove: (employeeId: string) => `/admin/salesmen/${employeeId}`,
   },
 } as const;

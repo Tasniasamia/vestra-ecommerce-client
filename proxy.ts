@@ -123,6 +123,18 @@ export function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
+  // 2b(ii). Secure cash-payout confirmation email link landing — any authenticated account.
+  // The employee must be signed in as the payout recipient; the API enforces ownership.
+  if (pathname === "/payouts/confirm" || pathname.startsWith("/payouts/confirm/")) {
+    if (!isAuthenticated) {
+      return redirectTo(
+        request,
+        `/login?next=${encodeURIComponent(pathname + search)}`,
+      );
+    }
+    return NextResponse.next();
+  }
+
   // 2c. User routes — strictly regular users (customer/user) only; admin cannot enter
   if (pathname === "/user" || pathname.startsWith("/user/")) {
     if (!isAuthenticated) {
@@ -196,6 +208,7 @@ export const config = {
     "/user/:path*",
     "/payment/:path*",
     "/shift-exchange/:path*",
+    "/payouts/:path*",
     "/verify-otp",
     "/reset-password",
     "/update-password",

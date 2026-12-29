@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import {
   AuthShell,
@@ -26,9 +26,12 @@ import {
 
 type RegisterField = "full_name" | "email" | "phone" | "password" | "confirm_password";
 
-export default function RegisterPage() {
+function RegisterPageContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const refFromLink = (searchParams.get("ref") ?? searchParams.get("referral") ?? "").trim();
   const registerMutation = useRegister();
+  const [referralCode, setReferralCode] = useState(refFromLink);
 
   const [values, setValues] = useState({
     full_name: "",
@@ -70,10 +73,15 @@ export default function RegisterPage() {
         email: result.data.email,
         password: result.data.password,
         ...(result.data.phone ? { phone: result.data.phone } : {}),
+        ...(referralCode.trim() ? { referral_code: referralCode.trim() } : {}),
       },
       {
         onSuccess: (res) => {
-          toast.success("Account created! Enter the 6-digit OTP sent to your email.");
+          toast.success(
+            res.data.referral_applied
+              ? "Account created! Verify your email to complete the referred signup."
+              : "Account created! Enter the 6-digit OTP sent to your email.",
+          );
           grantOtpFlowCookie("registration");
           const params = new URLSearchParams({
             email: res.data.email,
@@ -161,6 +169,30 @@ export default function RegisterPage() {
         </div>
 
         <div>
+          <label htmlFor="referral_code" className={authLabelClass}>
+            Referral Code <span className="font-normal text-muted">(Optional)</span>
+          </label>
+          <input
+            id="referral_code"
+            type="text"
+            value={referralCode}
+            onChange={(e) => setReferralCode(e.target.value.toUpperCase())}
+            placeholder="e.g. SLS-AB12CD34"
+            autoComplete="off"
+            className={getAuthInputClass(refFromLink ? "success" : undefined)}
+          />
+          {refFromLink ? (
+            <p className={authFieldSuccessClass}>
+              Referral link applied. An existing customer account cannot be re-attributed.
+            </p>
+          ) : (
+            <p className="mt-1.5 text-[11px] text-muted">
+              Enter the code shared by your salesman, or leave blank.
+            </p>
+          )}
+        </div>
+
+        <div>
           <label htmlFor="password" className={authLabelClass}>
             Password
           </label>
@@ -229,5 +261,19 @@ export default function RegisterPage() {
         </button>
       </form>
     </AuthShell>
+  );
+}
+
+export default function RegisterPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex min-h-screen items-center justify-center bg-nav text-sm text-muted">
+          Loading registration...
+        </div>
+      }
+    >
+      <RegisterPageContent />
+    </Suspense>
   );
 }

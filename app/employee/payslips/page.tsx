@@ -168,17 +168,30 @@ function EmployeePayslipsPageContent() {
                     </td>
                     <td className={tableCellClass()}>
                       {p.payout_status ? (
-                        <>
-                          <Badge tone={statusTone(p.payout_status)}>
-                            {humanize(p.payout_status)}
-                          </Badge>
-                          <p className="mt-1 text-[10px] text-muted">
-                            {humanize(p.payout_provider)}
-                            {p.payout_paid_at
-                              ? ` · ${formatDate(p.payout_paid_at.slice(0, 10))}`
-                              : ""}
-                          </p>
-                        </>
+                        (() => {
+                          const cashConfirmed =
+                            p.payout_payment_status === "employee_confirmed" ||
+                            (p.payout_provider === "cash" && p.payout_status === "paid");
+                          return (
+                            <>
+                              <Badge tone={cashConfirmed ? "info" : statusTone(p.payout_status)}>
+                                {cashConfirmed
+                                  ? "Employee confirmed"
+                                  : humanize(p.payout_status)}
+                              </Badge>
+                              <p className="mt-1 text-[10px] text-muted">
+                                {p.payout_provider === "stripe"
+                                  ? "Stripe Checkout (verified)"
+                                  : p.payout_provider === "cash"
+                                    ? "Cash (employee confirmation, not gateway verified)"
+                                    : humanize(p.payout_provider)}
+                                {p.payout_paid_at
+                                  ? ` · ${formatDate(p.payout_paid_at.slice(0, 10))}`
+                                  : ""}
+                              </p>
+                            </>
+                          );
+                        })()
                       ) : (
                         <span className="text-[11px] text-muted">Not disbursed</span>
                       )}
@@ -444,14 +457,41 @@ function PayslipBreakdown({ payslip: p }: { payslip: EmployeePayslip }) {
             Payout
           </h3>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <MiniStat label="Status" value={humanize(p.payout_status)} />
-            <MiniStat label="Provider" value={humanize(p.payout_provider)} />
+            <MiniStat
+              label="Status"
+              value={
+                p.payout_payment_status === "employee_confirmed" ||
+                (p.payout_provider === "cash" && p.payout_status === "paid")
+                  ? "Employee confirmed"
+                  : humanize(p.payout_status)
+              }
+            />
+            <MiniStat
+              label="Method"
+              value={
+                p.payout_provider === "stripe"
+                  ? "Stripe Checkout"
+                  : p.payout_provider === "cash"
+                    ? "Cash (employee confirmation)"
+                    : humanize(p.payout_provider)
+              }
+            />
             <MiniStat label="Reference" value={p.payout_reference ?? "—"} />
             <MiniStat
               label="Paid at"
               value={p.payout_paid_at ? formatDateTime(p.payout_paid_at) : "—"}
             />
           </div>
+          {p.payout_provider === "cash" && p.payout_status === "paid" ? (
+            <p className="mt-2 text-[11px] text-muted">
+              You confirmed receiving this cash payout via the secure link. This is an employee
+              confirmation, not a gateway-verified money transfer.
+            </p>
+          ) : p.payout_provider === "stripe" && p.payout_status === "paid" ? (
+            <p className="mt-2 text-[11px] text-muted">
+              This payout was verified as paid through Stripe.
+            </p>
+          ) : null}
           {p.payout_destination_masked ? (
             <p className="mt-2 text-[11px] text-muted">
               Destination: {p.payout_destination_masked}

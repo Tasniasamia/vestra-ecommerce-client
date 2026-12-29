@@ -13,7 +13,7 @@ const TONE = {
   neutral: "border-ink/10 bg-nav text-muted",
 } as const;
 
-/** Visual badge for the order lifecycle status (placed, shipped, delivered, cancelled). */
+/** Visual badge for the order lifecycle status (pending, confirmed, shipped, delivered, cancelled). */
 export function OrderStatusBadge({
   status,
   className,
@@ -27,7 +27,14 @@ export function OrderStatusBadge({
   else if (value === "cancelled" || value === "canceled" || value === "cancel" || value === "failed") {
     tone = "danger";
   } else if (value === "shipped") tone = "info";
-  else if (value === "placed" || value === "pending" || value === "awaiting_payment" || value === "paid") {
+  else if (value === "confirmed") tone = "success";
+  else if (
+    value === "placed" ||
+    value === "pending" ||
+    value === "awaiting_payment" ||
+    value === "paid" ||
+    value === "processing"
+  ) {
     tone = "warn";
   }
 

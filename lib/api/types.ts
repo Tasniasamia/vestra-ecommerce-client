@@ -63,6 +63,7 @@ export interface RegisterPayload {
   email: string;
   password: string;
   phone?: string;
+  referral_code?: string;
 }
 
 export interface RegisterResponseData {
@@ -70,6 +71,7 @@ export interface RegisterResponseData {
   requiresVerification: boolean;
   expiresInMinutes: number;
   resendCooldownSeconds: number;
+  referral_applied?: boolean;
 }
 
 export interface VerifyOtpPayload {
@@ -834,12 +836,13 @@ export interface AddCartItemPayload {
 }
 
 export type OrderStatus =
-  | "placed"
+  | "pending"
+  | "confirmed"
   | "shipped"
   | "delivered"
   | "cancelled"
   /** Legacy lifecycle values kept for older records returned by the API. */
-  | "pending"
+  | "placed"
   | "awaiting_payment"
   | "paid"
   | "failed"
@@ -893,6 +896,18 @@ export interface OrderRecord {
   gateway_session_id: string | null;
   checkout_url: string | null;
   paid_at: string | null;
+  assigned_salesman_employee_id?: string | null;
+  assigned_at?: string | null;
+  assigned_by_user_id?: string | null;
+  confirmed_by_employee_id?: string | null;
+  confirmed_by_user_id?: string | null;
+  confirmed_at?: string | null;
+  assigned_salesman_name?: string | null;
+  assigned_salesman_email?: string | null;
+  assigned_salesman_user_id?: string | null;
+  confirmed_by_name?: string | null;
+  confirmed_by_email?: string | null;
+  confirmed_by_user_name?: string | null;
   created_at: string;
   updated_at: string;
   items?: OrderItemRecord[];
@@ -913,6 +928,10 @@ export interface AdminOrderListParams {
   status?: OrderStatus | "";
   payment_status?: OrderPaymentStatus | "";
   payment_method?: string;
+  user_id?: string;
+  salesman_id?: string;
+  unassigned?: boolean;
+  include_items?: boolean;
   from_date?: string;
   to_date?: string;
   sort_by?: string;
@@ -925,6 +944,35 @@ export interface PaginatedOrdersData {
 }
 
 export type AdminOrderActionStatus = "shipped" | "delivered" | "cancelled";
+
+export interface OrderStatusHistoryRecord {
+  id: number;
+  order_id: number;
+  from_status: string | null;
+  to_status: string;
+  changed_by_user_id: string | null;
+  changed_by_employee_id: string | null;
+  note: string;
+  created_at: string;
+}
+
+export interface OrderAssignmentHistoryRecord {
+  id: number;
+  order_id: number;
+  from_salesman_employee_id: string | null;
+  to_salesman_employee_id: string | null;
+  assigned_by_user_id: string | null;
+  note: string;
+  created_at: string;
+  from_salesman_name?: string | null;
+  to_salesman_name?: string | null;
+}
+
+export interface OrderDetailResponseData {
+  order: OrderRecord;
+  status_history: OrderStatusHistoryRecord[];
+  assignment_history: OrderAssignmentHistoryRecord[];
+}
 
 export interface CheckoutPayload {
   payment_method_id: number;
@@ -1115,7 +1163,8 @@ export type HrmModuleKey =
   | "hrm_payroll"
   | "hrm_payments"
   | "hrm_performance"
-  | "hrm_activity";
+  | "hrm_activity"
+  | "salesman";
 
 export type HrmAction = "view" | "create" | "update" | "delete";
 
@@ -1176,8 +1225,13 @@ export interface HrmEmployeeRecord {
   schedule_end_time?: string | null;
   schedule_break_minutes?: number | null;
   schedule_crosses_midnight?: boolean | null;
+  schedule_custom_enabled?: boolean | null;
   work_location: string | null;
   present_address?: string | null;
+  is_salesman?: boolean;
+  salesman_referral_code?: string | null;
+  salesman_assigned_at?: string | null;
+  salesman_assigned_by?: string | null;
   created_by: string | null;
   updated_by: string | null;
   created_at: string;
@@ -1296,6 +1350,7 @@ export interface CreateEmployeePayload {
   schedule_end_time?: string | null;
   schedule_break_minutes?: number | null;
   schedule_crosses_midnight?: boolean | null;
+  schedule_custom_enabled?: boolean;
 }
 
 export interface UpdateEmployeePayload {
@@ -1314,6 +1369,7 @@ export interface UpdateEmployeePayload {
   schedule_end_time?: string | null;
   schedule_break_minutes?: number | null;
   schedule_crosses_midnight?: boolean | null;
+  schedule_custom_enabled?: boolean;
 }
 
 export interface SalaryRevisionPayload {
@@ -1836,6 +1892,7 @@ export interface PayrollItem {
   payout_id: string | null;
   payout_status: string | null;
   payout_provider: string | null;
+  payout_payment_status?: string | null;
   payout_reference: string | null;
   payout_method: string | null;
   payout_destination_masked: string | null;
@@ -1900,13 +1957,23 @@ export interface CreatePayrollAdjustmentPayload {
 
 /* -------------------------------- Payouts ------------------------------- */
 
+export type PayoutProviderCode = "stripe" | "cash";
+export type PayoutStatus = "pending" | "paid" | "failed" | "cancelled";
+export type PayoutPaymentStatus =
+  | "pending"
+  | "paid"
+  | "failed"
+  | "cancelled"
+  | "employee_confirmed";
+
 export interface PayoutProviderInfo {
-  code: string;
+  code: PayoutProviderCode | string;
   displayName: string;
   description?: string;
   manual?: boolean;
   configured?: boolean;
-  [key: string]: unknown;
+  method?: "stripe_checkout" | "cash_confirmation" | string;
+  gateway_verified?: boolean;
 }
 
 export interface PayrollPayout {
@@ -1916,11 +1983,12 @@ export interface PayrollPayout {
   employee_id: string;
   amount: string | number;
   currency: string;
-  provider: string;
-  status: "pending" | "paid" | "failed" | "cancelled";
+  provider: PayoutProviderCode | string;
+  status: PayoutStatus;
   idempotency_key: string;
   provider_reference: string | null;
   payment_method: string | null;
+  payment_status: PayoutPaymentStatus | string;
   destination_masked: string | null;
   note: string | null;
   requested_by: string | null;
@@ -1928,9 +1996,20 @@ export interface PayrollPayout {
   paid_at: string | null;
   created_at: string;
   updated_at: string;
+  archived_at?: string | null;
+  stripe_checkout_session_id?: string | null;
+  stripe_payment_intent_id?: string | null;
+  stripe_payment_status?: string | null;
+  stripe_checkout_url?: string | null;
+  transaction_reference?: string | null;
+  failure_reason?: string | null;
+  confirmed_at?: string | null;
+  confirmed_by_user_id?: string | null;
+  cancelled_at?: string | null;
   employee_name?: string;
   employee_code?: string | null;
   employee_user_id?: string;
+  employee_email?: string;
   period_year?: number;
   period_month?: number;
   payroll_item_net_pay?: string | number;
@@ -1959,24 +2038,49 @@ export interface ListPayoutsParams {
   limit?: number;
   payroll_run_id?: string;
   employee_id?: string;
-  status?: "pending" | "paid" | "failed" | "cancelled" | "";
+  status?: PayoutStatus | "";
+  provider?: PayoutProviderCode | "";
+  payment_status?: PayoutPaymentStatus | "";
 }
 
 export interface CreatePayoutPayload {
   payroll_item_id: string;
-  provider?: "manual" | "stripe";
+  provider: PayoutProviderCode;
   destination_masked?: string;
-  stripe_account_id?: string;
   note?: string;
   idempotency_key?: string;
 }
 
-export interface SettlePayoutPayload {
-  provider_reference: string;
-  payment_method: string;
-  paid_at?: string;
-  note?: string;
-  destination_masked?: string;
+export interface PayoutTokenPreview {
+  payout: {
+    id: string;
+    amount: string | number;
+    currency: string;
+    provider: string;
+    status: PayoutStatus | string;
+    payment_status: PayoutPaymentStatus | string;
+    payment_method: string | null;
+    employee_name?: string;
+    employee_email?: string;
+    period_month: number;
+    period_year: number;
+    payroll_item_net_pay?: string | number;
+    provider_reference?: string | null;
+    transaction_reference?: string | null;
+    note?: string | null;
+    created_at?: string;
+    paid_at?: string | null;
+    confirmed_at?: string | null;
+    cancelled_at?: string | null;
+  };
+  expires_at: string;
+  token_context: {
+    recipient_email: string;
+    expires_at: string;
+    can_confirm: boolean;
+    can_cancel: boolean;
+  };
+  notice: string;
 }
 
 /* ------------------------- Performance & Activity ----------------------- */
@@ -2212,4 +2316,268 @@ export interface ColleagueSchedulesData {
     scheduled_end: string;
     status: string;
   }>;
+}
+
+/* ==========================================================================
+   Salesman Management
+   ========================================================================== */
+
+export type SalesmanAttributionMethod = "referral_link" | "assisted_registration";
+export type SalesmanFollowupStatus = "pending" | "completed";
+
+export interface SalesmanProfile {
+  id: string;
+  user_id: string;
+  employee_code: string | null;
+  department: string | null;
+  designation: string | null;
+  status: string;
+  is_salesman: boolean;
+  salesman_referral_code: string | null;
+  salesman_assigned_at: string | null;
+  salesman_assigned_by: string | null;
+  full_name: string;
+  email: string;
+  phone: string | null;
+  avatar_url: string | null;
+  user_is_active: boolean;
+}
+
+export interface SalesmanCandidate {
+  id: string;
+  user_id: string;
+  employee_code: string | null;
+  department: string | null;
+  designation: string | null;
+  status: string;
+  is_salesman: boolean;
+  salesman_referral_code: string | null;
+  salesman_assigned_at: string | null;
+  full_name: string;
+  email: string;
+  phone: string | null;
+  avatar_url: string | null;
+  user_is_active: boolean;
+  user_role: string;
+}
+
+export interface CustomerAttribution {
+  id: number;
+  customer_user_id: string;
+  salesman_employee_id: string;
+  attribution_method: SalesmanAttributionMethod;
+  referral_code: string | null;
+  created_by_user_id: string | null;
+  attributed_at: string;
+  verified_at: string | null;
+  customer_name?: string;
+  customer_email?: string;
+  customer_phone?: string | null;
+  customer_registered_at?: string;
+  customer_is_verified?: boolean;
+  salesman_name?: string;
+  salesman_email?: string;
+}
+
+export interface SalesmanFollowup {
+  id: number;
+  salesman_employee_id: string;
+  customer_user_id: string | null;
+  order_id: number | null;
+  note: string;
+  follow_up_at: string;
+  next_follow_up_at: string | null;
+  status: SalesmanFollowupStatus;
+  outcome: string | null;
+  completed_at: string | null;
+  completed_by_user_id: string | null;
+  created_by_user_id: string | null;
+  created_at: string;
+  updated_at: string;
+  customer_name?: string;
+  customer_email?: string;
+  customer_phone?: string | null;
+  salesman_name?: string;
+  is_overdue?: boolean;
+}
+
+export interface SalesmanPerformanceSettings {
+  onboarding_weight: number;
+  confirmation_weight: number;
+  followup_weight: number;
+  attendance_weight: number;
+  onboarding_target: number;
+  updated_by?: string | null;
+  updated_at?: string | null;
+}
+
+export interface SalesmanOnboardedCustomer {
+  customer_user_id: string;
+  full_name: string;
+  email: string;
+  phone: string | null;
+  attribution_method: SalesmanAttributionMethod;
+  attributed_at: string;
+  verified_at: string;
+  registered_at: string;
+}
+
+export interface SalesmanOrderMetrics {
+  assigned_orders: number;
+  confirmed_orders: number;
+  pending_orders: number;
+  cancelled_orders: number;
+  shipped_orders: number;
+  delivered_orders: number;
+  confirmed_from_queue: number;
+  confirmation_rate: number;
+}
+
+export interface SalesmanFollowupMetrics {
+  assigned_customers: number;
+  total_in_period: number;
+  completed: number;
+  pending: number;
+  overdue: number;
+  completion_rate: number;
+  last_follow_up_at: string | null;
+  completed_all_time: number;
+}
+
+export interface SalesmanAttendanceMetrics {
+  source: string;
+  scheduled_days: number;
+  present_days: number;
+  late_days: number;
+  early_leave_days: number;
+  half_days: number;
+  absent_days: number;
+  approved_leave_days: number;
+  worked_minutes: number;
+  worked_hours: number;
+  overtime_minutes: number;
+  total_late_minutes: number;
+  total_early_minutes: number;
+  attendance_rate: number;
+  punctuality_rate: number;
+  compliance_rate: number;
+  score: number;
+}
+
+export interface SalesmanScoringWeights {
+  onboarding: number;
+  confirmation: number;
+  followup: number;
+  attendance: number;
+}
+
+export interface SalesmanScoring {
+  weights: SalesmanScoringWeights;
+  configured_weights: SalesmanScoringWeights;
+  onboarding_target: number;
+  updated_at?: string | null;
+  updated_by?: string | null;
+  components?: {
+    onboarding_score: number;
+    confirmation_score: number;
+    followup_score: number;
+    attendance_score: number;
+  };
+  formula: string;
+  definitions?: Record<string, string>;
+}
+
+export interface SalesmanMetrics {
+  period: { from: string; to: string };
+  onboarding: {
+    new_customers: number;
+    onboarded_customers: SalesmanOnboardedCustomer[];
+    by_method: { referral_link: number; assisted_registration: number };
+    total_attributed_customers: number;
+    target: number;
+    score: number;
+  };
+  orders: SalesmanOrderMetrics;
+  followups: SalesmanFollowupMetrics;
+  attendance: SalesmanAttendanceMetrics;
+  scoring: SalesmanScoring;
+  overall_score: number;
+}
+
+export interface SalesmanMeResponse {
+  profile: SalesmanProfile;
+  referral_code: string | null;
+  referral_link_path: string | null;
+}
+
+export interface SalesmanDashboardData {
+  profile: SalesmanProfile;
+  referral_code: string | null;
+  referral_link_path: string | null;
+  period: { from: string; to: string };
+  metrics: SalesmanMetrics;
+  overall_score: number;
+  order_status_counts: Record<string, number>;
+  recent_followups: SalesmanFollowup[];
+  recent_customers: CustomerAttribution[];
+  recent_orders: AdminOrderRecord[];
+}
+
+export interface SalesmanPerformanceData extends SalesmanMetrics {
+  salesman: {
+    id: string;
+    full_name: string;
+    email: string;
+    employee_code: string | null;
+    referral_code: string | null;
+  };
+}
+
+export interface SalesmanLeaderboardRow {
+  rank?: number;
+  salesman: {
+    id: string;
+    user_id?: string;
+    full_name: string;
+    email: string;
+    employee_code: string | null;
+    designation?: string | null;
+    department?: string | null;
+    status?: string;
+    referral_code?: string | null;
+  };
+  overall_score: number;
+  onboarding: { new_customers: number; target: number; score: number };
+  orders: SalesmanOrderMetrics;
+  followups: SalesmanFollowupMetrics;
+  attendance: {
+    scheduled_days: number;
+    present_days: number;
+    late_days: number;
+    absent_days: number;
+    attendance_rate: number;
+    punctuality_rate: number;
+    score: number;
+  };
+  scoring: SalesmanScoring;
+}
+
+export interface SalesmanLeaderboardData {
+  period: { from: string; to: string };
+  total_salesmen: number;
+  average_score: number;
+  scoring: {
+    configured_weights: SalesmanScoringWeights;
+    onboarding_target: number;
+    updated_at?: string | null;
+    formula: string;
+  };
+  leaderboard: SalesmanLeaderboardRow[];
+}
+
+export interface AdminSalesmanDetail extends SalesmanMetrics {
+  salesman: SalesmanProfile;
+  referral_link_path: string | null;
+  recent_customers: CustomerAttribution[];
+  recent_followups: SalesmanFollowup[];
 }

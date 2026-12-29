@@ -64,12 +64,12 @@ import type {
   PayrollRunDetail,
   PayoutDetail,
   PayoutProviderInfo,
+  PayoutTokenPreview,
   PerformanceLeaderboard,
   PerformanceScoringSettings,
   ReplacePermissionsPayload,
   SalaryRevision,
   SalaryRevisionPayload,
-  SettlePayoutPayload,
   ShiftExchangeTokenPreview,
   SpecialWorkingDay,
   UpdateAttendancePayload,
@@ -1228,17 +1228,17 @@ export function useCreatePayout() {
   });
 }
 
-export function useSettlePayout() {
+/** Verify a Stripe payout with the backend (never trusts the browser return URL). */
+export function useVerifyStripePayout() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, payload }: { id: string; payload: SettlePayoutPayload }) =>
+    mutationFn: async (id: string) =>
       unwrap(
         await apiClient.post<ApiResponse<PayoutDetail>>(
-          API_ENDPOINTS.hrm.payouts.settle(id),
-          payload,
+          API_ENDPOINTS.hrm.payouts.verify(id),
         ),
       ),
-    onSuccess: (_data, { id }) => {
+    onSuccess: (_data, id) => {
       invalidatePayroll(queryClient);
       queryClient.invalidateQueries({ queryKey: queryKeys.hrm.payroll.payout(id) });
     },
@@ -1274,6 +1274,56 @@ export function useDeletePayout() {
     onSuccess: (_data, id) => {
       invalidatePayroll(queryClient);
       queryClient.removeQueries({ queryKey: queryKeys.hrm.payroll.payout(id) });
+    },
+  });
+}
+
+/* --------------------- Employee cash payout confirmation ---------------- */
+
+export function usePayoutTokenPreview(token?: string) {
+  return useQuery({
+    queryKey: queryKeys.hrm.payoutTokens.preview(token ?? ""),
+    queryFn: async () =>
+      unwrap(
+        await apiClient.get<ApiResponse<PayoutTokenPreview>>(
+          API_ENDPOINTS.hrm.payoutTokens.preview(token!),
+        ),
+      ),
+    enabled: Boolean(token),
+    retry: false,
+  });
+}
+
+export function useConfirmPayoutToken(token: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async () =>
+      unwrap(
+        await apiClient.post<ApiResponse<PayoutDetail>>(
+          API_ENDPOINTS.hrm.payoutTokens.confirm(token),
+        ),
+      ),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.hrm.payoutTokens.all() });
+      invalidatePayroll(queryClient);
+      queryClient.invalidateQueries({ queryKey: queryKeys.hrm.me.all() });
+    },
+  });
+}
+
+export function useCancelPayoutToken(token: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async () =>
+      unwrap(
+        await apiClient.post<ApiResponse<PayoutDetail>>(
+          API_ENDPOINTS.hrm.payoutTokens.cancel(token),
+        ),
+      ),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.hrm.payoutTokens.all() });
+      invalidatePayroll(queryClient);
+      queryClient.invalidateQueries({ queryKey: queryKeys.hrm.me.all() });
     },
   });
 }
@@ -1352,7 +1402,9 @@ export function useEmployeeProfile() {
   });
 }
 
-export function useMySchedules(filters: { from?: string; to?: string } = {}) {
+export function useMySchedules(
+  filters: { from?: string; to?: string; page?: number; limit?: number } = {},
+) {
   return useQuery({
     queryKey: queryKeys.hrm.me.schedules(filters),
     queryFn: async () =>

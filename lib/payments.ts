@@ -7,7 +7,12 @@ import type {
 
 export type PaymentOutcomeStatus = "success" | "failed" | "cancelled" | "pending";
 
-export type OrderLifecycleStatus = "placed" | "shipped" | "delivered" | "cancelled";
+export type OrderLifecycleStatus =
+  | "pending"
+  | "confirmed"
+  | "shipped"
+  | "delivered"
+  | "cancelled";
 
 /** Normalise backend payment / order payment status values into a small UI-friendly set. */
 export function normalizePaymentStatus(value?: string | null): PaymentOutcomeStatus {
@@ -19,9 +24,9 @@ export function normalizePaymentStatus(value?: string | null): PaymentOutcomeSta
 }
 
 /**
- * Normalise order lifecycle statuses. New orders use `placed → shipped → delivered`
- * (or `cancelled`); legacy values (`pending`, `awaiting_payment`, `paid`, `completed`,
- * `failed`) are mapped onto the same lifecycle so old records keep rendering cleanly.
+ * Normalise order lifecycle statuses. Every new order starts `pending`; a salesman
+ * confirms it (`confirmed`) before fulfillment (shipped → delivered). Online payment
+ * success never advances this lifecycle. Legacy aliases map onto the canonical set.
  */
 export function normalizeOrderStatus(value?: string | null): OrderLifecycleStatus {
   const v = String(value ?? "").toLowerCase().trim();
@@ -30,7 +35,8 @@ export function normalizeOrderStatus(value?: string | null): OrderLifecycleStatu
   }
   if (v === "delivered" || v === "completed") return "delivered";
   if (v === "shipped" || v === "out_for_delivery") return "shipped";
-  return "placed";
+  if (v === "confirmed") return "confirmed";
+  return "pending";
 }
 
 export function isCodOrder(order: {
@@ -113,6 +119,8 @@ export function paymentMethodLabel(code?: string | null): string {
 export function orderStatusLabel(status?: string | null): string {
   const normalized = normalizeOrderStatus(status);
   switch (normalized) {
+    case "confirmed":
+      return "Confirmed";
     case "shipped":
       return "Shipped";
     case "delivered":
@@ -120,7 +128,7 @@ export function orderStatusLabel(status?: string | null): string {
     case "cancelled":
       return "Cancelled";
     default:
-      return "Placed";
+      return "Pending";
   }
 }
 
@@ -175,7 +183,7 @@ export function isOrderPayable(order: {
   if (isCodOrder(order)) return false;
   const rawStatus = String(order.status ?? "").toLowerCase().trim();
   if (rawStatus === "failed") return true;
-  if (normalizeOrderStatus(order.status) !== "placed") return false;
+  if (normalizeOrderStatus(order.status) !== "pending") return false;
   const paymentStatus = normalizePaymentStatus(order.payment_status);
   return paymentStatus !== "success" && paymentStatus !== "cancelled";
 }
@@ -186,7 +194,8 @@ export type OrderFilterKey = "all" | OrderLifecycleStatus;
 
 export const ORDER_FILTERS: { key: OrderFilterKey; label: string }[] = [
   { key: "all", label: "All" },
-  { key: "placed", label: "Placed" },
+  { key: "pending", label: "Pending" },
+  { key: "confirmed", label: "Confirmed" },
   { key: "shipped", label: "Shipped" },
   { key: "delivered", label: "Delivered" },
   { key: "cancelled", label: "Cancelled" },

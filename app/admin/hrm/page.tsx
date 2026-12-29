@@ -87,7 +87,7 @@ const QUICK_LINKS = [
   {
     href: "/admin/hrm/payouts",
     label: "Payouts",
-    description: "Manual settlement tracking",
+    description: "Stripe Checkout & cash confirmation",
     icon: Banknote,
     permission: "hrm_payments" as const,
   },

@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useMemo, useState } from "react";
 import {
   ArrowLeftRight,
   CalendarDays,
@@ -58,15 +58,18 @@ const STATUS_LABELS: Record<string, string> = {
 
 function EmployeeSchedulePageContent() {
   const today = todayDhakaDate();
-  const [from, setFrom] = useState(today);
-  const [to, setTo] = useState(shiftDate(today, 30));
+  const [from, setFrom] = useState(() => shiftDate(today, -31));
+  const [to, setTo] = useState(() => shiftDate(today, 31));
   const [schedulePage, setSchedulePage] = useState(1);
   const scheduleLimit = 20;
 
   const { data: meData } = useMe();
   const myEmployeeId = meData?.employee?.id;
 
-  const scheduleFilters = useMemo(() => ({ from, to }), [from, to]);
+  const scheduleFilters = useMemo(
+    () => ({ from, to, page: schedulePage, limit: scheduleLimit }),
+    [from, to, schedulePage],
+  );
   const {
     data: scheduleData,
     isLoading: schedulesLoading,
@@ -76,24 +79,24 @@ function EmployeeSchedulePageContent() {
     isFetching,
   } = useMySchedules(scheduleFilters);
 
-  const allSchedules = scheduleData?.schedules ?? [];
+  // Persisted schedule records only (history + today + the due next record).
+  const pagedSchedules = scheduleData?.schedules ?? [];
+  const schedulePagination = scheduleData?.pagination;
   const workConfig = scheduleData?.work_config;
+
+  // Upcoming assigned records are queried separately so exchange options are not
+  // limited to whichever history page is currently displayed.
+  const upcomingFilters = useMemo(
+    () => ({ from: today, to: shiftDate(today, 60), page: 1, limit: 100 }),
+    [today],
+  );
+  const { data: upcomingData } = useMySchedules(upcomingFilters);
   const scheduledForExchange = useMemo(
     () =>
-      allSchedules.filter(
-        (s) =>
-          s.status === "assigned" &&
-          s.work_date >= today,
+      (upcomingData?.schedules ?? []).filter(
+        (s) => s.status === "assigned" && s.work_date >= today,
       ),
-    [allSchedules, today],
-  );
-  const totalSchedulePages = Math.max(
-    1,
-    Math.ceil(allSchedules.length / scheduleLimit),
-  );
-  const pagedSchedules = allSchedules.slice(
-    (schedulePage - 1) * scheduleLimit,
-    schedulePage * scheduleLimit,
+    [upcomingData, today],
   );
 
   /* --------------------------- Shift exchange form ----------------------- */
@@ -113,10 +116,6 @@ function EmployeeSchedulePageContent() {
     isLoading: colleagueLoading,
     isError: colleagueError,
   } = useColleagueSchedules(targetEmployeeId || undefined);
-
-  useEffect(() => {
-    setTargetScheduleId("");
-  }, [targetEmployeeId]);
 
   const requestExchange = useRequestShiftExchange();
   const cancelExchange = useCancelMyShiftExchange();
@@ -254,7 +253,10 @@ function EmployeeSchedulePageContent() {
             <Field label="Colleague" required>
               <select
                 value={targetEmployeeId}
-                onChange={(e) => setTargetEmployeeId(e.target.value)}
+                onChange={(e) => {
+                  setTargetEmployeeId(e.target.value);
+                  setTargetScheduleId("");
+                }}
                 className={selectClass}
                 disabled={dirLoading}
               >
@@ -495,9 +497,6 @@ function EmployeeSchedulePageContent() {
                         {s.source_schedule_id ? (
                           <p className="mt-1 text-[10px] text-muted">Swapped shift</p>
                         ) : null}
-                        {s.is_derived ? (
-                          <p className="mt-1 text-[10px] text-sky-700">Weekly pattern</p>
-                        ) : null}
                       </td>
                     </tr>
                   ))}
@@ -505,11 +504,11 @@ function EmployeeSchedulePageContent() {
               </table>
             </div>
           )}
-          {allSchedules.length > scheduleLimit ? (
+          {schedulePagination && schedulePagination.total > scheduleLimit ? (
             <Pagination
-              page={schedulePage}
-              totalPages={totalSchedulePages}
-              total={allSchedules.length}
+              page={schedulePagination.page}
+              totalPages={schedulePagination.totalPages}
+              total={schedulePagination.total}
               limit={scheduleLimit}
               onPageChange={setSchedulePage}
               onLimitChange={() => undefined}
