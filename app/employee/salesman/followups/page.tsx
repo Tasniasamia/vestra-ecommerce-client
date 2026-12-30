@@ -8,7 +8,6 @@ import {
   Loader2,
   Plus,
   RefreshCw,
-  Users,
 } from "lucide-react";
 import { toast } from "sonner";
 import { PermissionGate } from "@/components/hrm/PermissionGate";

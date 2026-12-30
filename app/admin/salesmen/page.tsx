@@ -228,7 +228,7 @@ function SettingsForm({ settings }: { settings: SalesmanPerformanceSettings }) {
 }
 
 function SettingsTab() {
-  const { data, isLoading, isError, error, refetch } = useAdminSalesmanSettings();
+  const { data, isLoading, isError, error } = useAdminSalesmanSettings();
   if (isLoading) return <PageLoader label="Loading scoring settings..." />;
   if (isError || !data) {
     return (

@@ -11,7 +11,6 @@ import {
   Copy,
   Link2,
   RefreshCw,
-  ShoppingBag,
   Trophy,
   UserPlus,
 } from "lucide-react";
