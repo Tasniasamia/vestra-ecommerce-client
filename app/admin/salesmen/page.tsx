@@ -43,6 +43,7 @@ import {
   useUpdateAdminSalesmanSettings,
 } from "@/hooks/api/use-salesman";
 import { getApiErrorMessage } from "@/lib/api/client";
+import { formatDateTime } from "@/lib/hrm-format";
 import type {
   SalesmanLeaderboardRow,
   SalesmanPerformanceSettings,
@@ -539,7 +540,7 @@ function AdminSalesmenContent() {
                   <span>
                     {data.scoring.formula} Settings last updated{" "}
                     {data.scoring.updated_at
-                      ? new Date(data.scoring.updated_at).toLocaleString()
+                      ? formatDateTime(data.scoring.updated_at)
                       : "with defaults"}.
                   </span>
                 </span>

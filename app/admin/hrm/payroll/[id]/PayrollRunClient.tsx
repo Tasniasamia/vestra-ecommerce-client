@@ -1,5 +1,6 @@
 "use client";
 
+import { useMoney } from "@/hooks/use-money";
 import { Suspense, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -38,7 +39,6 @@ import {
   formatDateTime,
   formatDays,
   formatDuration,
-  formatMoney,
   humanize,
   makeIdempotencyKey,
   monthLabel,
@@ -72,6 +72,7 @@ import {
 } from "@/components/hrm/ui";
 
 function PayrollRunContent({ id }: { id: string }) {
+  const money = useMoney();
   const router = useRouter();
   const { data, isLoading, isError, error, refetch } = useHrmPayrollRun(id);
   const canCreate = useHrmCan("hrm_payroll", "create");
@@ -420,20 +421,20 @@ function PayrollRunContent({ id }: { id: string }) {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           label="Total Gross"
-          value={formatMoney(run.total_gross, run.currency)}
+          value={money(run.total_gross, run.currency)}
           sub="Prorated gross plus overtime and additions"
           icon={BadgeDollarSign}
         />
         <StatCard
           label="Total Deductions"
-          value={formatMoney(run.total_deductions, run.currency)}
+          value={money(run.total_deductions, run.currency)}
           sub="Late, early leave, absence, unpaid leave, half days & deductions"
           icon={FileSpreadsheet}
           tone="warning"
         />
         <StatCard
           label="Net Payable"
-          value={formatMoney(run.total_net, run.currency)}
+          value={money(run.total_net, run.currency)}
           sub={`${items.length} employees · ${paidCount} paid${onHoldCount ? ` · ${onHoldCount} on hold` : ""}`}
           icon={Wallet}
           tone="success"
@@ -546,21 +547,21 @@ function PayrollRunContent({ id }: { id: string }) {
                         </p>
                       </td>
                       <td className="px-4 py-3 text-right text-xs text-ink tabular-nums">
-                        {formatMoney(
+                        {money(
                           Number(item.prorated_gross) +
                             Number(item.overtime_pay) +
                             Number(item.adjustments_addition),
                           item.currency,
                         )}
                         <p className="text-[10px] text-muted">
-                          Prorated {formatMoney(item.prorated_gross, item.currency)}
+                          Prorated {money(item.prorated_gross, item.currency)}
                         </p>
                       </td>
                       <td className="px-4 py-3 text-right text-xs text-red-700 tabular-nums">
-                        {formatMoney(item.total_deductions, item.currency)}
+                        {money(item.total_deductions, item.currency)}
                       </td>
                       <td className="px-4 py-3 text-right text-xs font-semibold text-ink tabular-nums">
-                        {formatMoney(item.net_pay, item.currency)}
+                        {money(item.net_pay, item.currency)}
                       </td>
                       <td className="px-4 py-3 text-[11px] text-muted">
                         <p>
@@ -683,7 +684,7 @@ function PayrollRunContent({ id }: { id: string }) {
                         }`}
                       >
                         {a.kind === "addition" ? "+" : "−"}
-                        {formatMoney(a.amount, run.currency)}
+                        {money(a.amount, run.currency)}
                       </span>
                       {canCreate && canEditAdjustments ? (
                         <button
@@ -754,7 +755,7 @@ function PayrollRunContent({ id }: { id: string }) {
                   </div>
                   <div className="flex shrink-0 flex-col items-end gap-1.5">
                     <span className="text-sm font-semibold text-ink tabular-nums">
-                      {formatMoney(p.amount, p.currency)}
+                      {money(p.amount, p.currency)}
                     </span>
                     <PayoutPaymentBadge payout={p} />
                     {p.status === "pending" &&
@@ -795,8 +796,8 @@ function PayrollRunContent({ id }: { id: string }) {
           <div className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-4 lg:grid-cols-5">
             <PolicyStat label="Late grace" value={`${policy.late_grace_minutes}m`} />
             <PolicyStat label="Early grace" value={`${policy.early_leave_grace_minutes}m`} />
-            <PolicyStat label="Late penalty" value={formatMoney(policy.late_penalty_amount, policy.currency)} />
-            <PolicyStat label="Early penalty" value={formatMoney(policy.early_leave_penalty_amount, policy.currency)} />
+            <PolicyStat label="Late penalty" value={money(policy.late_penalty_amount, policy.currency)} />
+            <PolicyStat label="Early penalty" value={money(policy.early_leave_penalty_amount, policy.currency)} />
             <PolicyStat label="Late free" value={String(policy.late_free_occurrences)} />
             <PolicyStat label="Absence multiplier" value={`${policy.absence_penalty_multiplier}x`} />
             <PolicyStat label="Unpaid leave multiplier" value={`${policy.unpaid_leave_penalty_multiplier}x`} />
@@ -814,7 +815,7 @@ function PayrollRunContent({ id }: { id: string }) {
         title={breakdownItem ? `Payslip Breakdown · ${breakdownItem.employee_name}` : "Payslip Breakdown"}
         description={
           breakdownItem
-            ? `${breakdownItem.employee_code ?? ""} · ${humanize(breakdownItem.status)} · ${formatMoney(breakdownItem.net_pay, breakdownItem.currency)} net`
+            ? `${breakdownItem.employee_code ?? ""} · ${humanize(breakdownItem.status)} · ${money(breakdownItem.net_pay, breakdownItem.currency)} net`
             : undefined
         }
         size="lg"
@@ -822,14 +823,14 @@ function PayrollRunContent({ id }: { id: string }) {
         {breakdownItem ? (
           <div className="space-y-5">
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <MiniStat label="Basic" value={formatMoney(breakdownItem.basic_salary, breakdownItem.currency)} />
-              <MiniStat label="Allowances" value={formatMoney(breakdownItem.allowances_total, breakdownItem.currency)} />
-              <MiniStat label="Gross salary" value={formatMoney(breakdownItem.gross_salary, breakdownItem.currency)} />
-              <MiniStat label="Prorated gross" value={formatMoney(breakdownItem.prorated_gross, breakdownItem.currency)} />
-              <MiniStat label="Overtime pay" value={formatMoney(breakdownItem.overtime_pay, breakdownItem.currency)} />
-              <MiniStat label="Additions" value={formatMoney(breakdownItem.adjustments_addition, breakdownItem.currency)} />
-              <MiniStat label="Deductions" value={formatMoney(breakdownItem.total_deductions, breakdownItem.currency)} />
-              <MiniStat label="Net pay" value={formatMoney(breakdownItem.net_pay, breakdownItem.currency)} />
+              <MiniStat label="Basic" value={money(breakdownItem.basic_salary, breakdownItem.currency)} />
+              <MiniStat label="Allowances" value={money(breakdownItem.allowances_total, breakdownItem.currency)} />
+              <MiniStat label="Gross salary" value={money(breakdownItem.gross_salary, breakdownItem.currency)} />
+              <MiniStat label="Prorated gross" value={money(breakdownItem.prorated_gross, breakdownItem.currency)} />
+              <MiniStat label="Overtime pay" value={money(breakdownItem.overtime_pay, breakdownItem.currency)} />
+              <MiniStat label="Additions" value={money(breakdownItem.adjustments_addition, breakdownItem.currency)} />
+              <MiniStat label="Deductions" value={money(breakdownItem.total_deductions, breakdownItem.currency)} />
+              <MiniStat label="Net pay" value={money(breakdownItem.net_pay, breakdownItem.currency)} />
             </div>
 
             <div>
@@ -871,7 +872,7 @@ function PayrollRunContent({ id }: { id: string }) {
                       <tr key={label as string}>
                         <td className="px-3 py-2 text-muted">{label as string}</td>
                         <td className="px-3 py-2 text-right font-medium text-ink tabular-nums">
-                          {formatMoney(value as string | number, breakdownItem.currency)}
+                          {money(value as string | number, breakdownItem.currency)}
                         </td>
                       </tr>
                     ))}
@@ -990,7 +991,7 @@ function PayrollRunContent({ id }: { id: string }) {
         title="Create Payment"
         description={
           payoutItem
-            ? `${payoutItem.employee_name} · ${formatMoney(payoutItem.net_pay, payoutItem.currency)} net`
+            ? `${payoutItem.employee_name} · ${money(payoutItem.net_pay, payoutItem.currency)} net`
             : undefined
         }
         footer={

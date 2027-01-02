@@ -1,5 +1,6 @@
 "use client";
 
+import { useMoney } from "@/hooks/use-money";
 import { Suspense } from "react";
 
 import Link from "next/link";
@@ -19,7 +20,7 @@ import {
 import { useHrmDashboard } from "@/hooks/api/use-hrm";
 import { useMe } from "@/hooks/api/use-auth";
 import { hasPermission } from "@/lib/hrm-permissions";
-import { formatDate, formatDateTime, formatMoney, humanize } from "@/lib/hrm-format";
+import { formatDate, formatDateTime, humanize } from "@/lib/hrm-format";
 import { getApiErrorMessage } from "@/lib/api/client";
 import { PermissionGate } from "@/components/hrm/PermissionGate";
 import {
@@ -108,6 +109,7 @@ const QUICK_LINKS = [
 ];
 
 function HrmDashboardContent() {
+  const money = useMoney();
   const { data, isLoading, isError, error, refetch } = useHrmDashboard();
   const { data: me } = useMe();
   const role = me?.user?.role;
@@ -249,7 +251,7 @@ function HrmDashboardContent() {
                         <Badge tone={statusTone(run.status)}>{humanize(run.status)}</Badge>
                       </td>
                       <td className="px-4 py-3 text-right tabular-nums text-ink">
-                        {formatMoney(run.total_net, run.currency)}
+                        {money(run.total_net, run.currency)}
                       </td>
                       <td className="px-4 py-3 text-right">
                         <Link

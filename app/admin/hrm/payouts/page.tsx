@@ -1,5 +1,6 @@
 "use client";
 
+import { useMoney } from "@/hooks/use-money";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -32,7 +33,6 @@ import { useHrmCan, useHrmRole } from "@/hooks/use-hrm-can";
 import { getApiErrorMessage } from "@/lib/api/client";
 import {
   formatDateTime,
-  formatMoney,
   humanize,
   makeIdempotencyKey,
   monthLabel,
@@ -66,6 +66,7 @@ import {
 } from "@/components/hrm/ui";
 
 function PayoutsContent() {
+  const money = useMoney();
   const router = useRouter();
   const searchParams = useSearchParams();
   const canCreate = useHrmCan("hrm_payments", "create");
@@ -433,14 +434,14 @@ function PayoutsContent() {
         <StatCard
           label="Pending"
           value={pendingCount}
-          sub={`${formatMoney(pendingAmount)} awaiting payment`}
+          sub={`${money(pendingAmount)} awaiting payment`}
           icon={Clock}
           tone="warning"
         />
         <StatCard
           label="Paid"
           value={paidCount}
-          sub={`${formatMoney(paidAmount)} verified or confirmed`}
+          sub={`${money(paidAmount)} verified or confirmed`}
           icon={CheckCircle2}
           tone="success"
         />
@@ -591,7 +592,7 @@ function PayoutsContent() {
                           : "—"}
                       </td>
                       <td className="px-4 py-3 text-xs font-medium text-ink tabular-nums whitespace-nowrap">
-                        {formatMoney(p.amount, p.currency)}
+                        {money(p.amount, p.currency)}
                       </td>
                       <td className="px-4 py-3">
                         <p className="text-xs font-medium text-ink">
@@ -800,7 +801,7 @@ function PayoutsContent() {
               {approvedRuns.map((run) => (
                 <option key={run.id} value={run.id}>
                   {monthLabel(run.period_year, run.period_month)} · {run.currency}{" "}
-                  {formatMoney(run.total_net, run.currency)}
+                  {money(run.total_net, run.currency)}
                 </option>
               ))}
             </select>
@@ -823,7 +824,7 @@ function PayoutsContent() {
               {eligibleItems.map((item) => (
                 <option key={item.id} value={item.id}>
                   {item.employee_name} ({item.employee_code ?? "—"}) · net{" "}
-                  {formatMoney(item.net_pay, item.currency)}
+                  {money(item.net_pay, item.currency)}
                 </option>
               ))}
             </select>
@@ -956,7 +957,7 @@ function PayoutsContent() {
               <DetailStat label="Employee" value={detailData.payout.employee_name ?? "—"} />
               <DetailStat
                 label="Amount"
-                value={formatMoney(detailData.payout.amount, detailData.payout.currency)}
+                value={money(detailData.payout.amount, detailData.payout.currency)}
               />
               <DetailStat
                 label="Period"
@@ -1070,7 +1071,7 @@ function PayoutsContent() {
                             </Badge>
                           </td>
                           <td className="px-4 py-3 text-xs text-ink tabular-nums">
-                            {formatMoney(
+                            {money(
                               entry.amount,
                               entry.currency ?? detailData.payout.currency,
                             )}
@@ -1097,7 +1098,7 @@ function PayoutsContent() {
         title="Delete Payout"
         description={
           deleteTarget
-            ? `Delete the ${formatMoney(deleteTarget.amount, deleteTarget.currency)} ${payoutProviderLabel(
+            ? `Delete the ${money(deleteTarget.amount, deleteTarget.currency)} ${payoutProviderLabel(
                 deleteTarget.provider,
               )} payout for ${deleteTarget.employee_name ?? "this employee"}?`
             : undefined

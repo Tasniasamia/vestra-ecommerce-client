@@ -18,6 +18,7 @@ export const WEEKDAY_OPTIONS = [
 export interface WorkConfigFormValue {
   assigned_shift_id: string;
   working_days: number[];
+  weekend_days: number[];
   schedule_custom_enabled: boolean;
   schedule_start_time: string;
   schedule_end_time: string;
@@ -29,6 +30,7 @@ export function emptyWorkConfigForm(assignedShiftId = ""): WorkConfigFormValue {
   return {
     assigned_shift_id: assignedShiftId,
     working_days: [1, 2, 3, 4, 5],
+    weekend_days: [],
     schedule_custom_enabled: false,
     schedule_start_time: "",
     schedule_end_time: "",
@@ -41,6 +43,7 @@ export function workConfigFormFromEmployee(employee: HrmEmployeeDetail): WorkCon
   return {
     assigned_shift_id: employee.assigned_shift_id ?? "",
     working_days: [...(employee.working_days ?? [])],
+    weekend_days: [...(employee.weekend_days ?? [])],
     schedule_custom_enabled: Boolean(employee.schedule_custom_enabled),
     schedule_start_time: employee.schedule_start_time
       ? employee.schedule_start_time.slice(0, 5)
@@ -55,10 +58,18 @@ export function workConfigFormFromEmployee(employee: HrmEmployeeDetail): WorkCon
 }
 
 export function workConfigPayload(value: WorkConfigFormValue) {
-  const sortedDays = Array.from(new Set(value.working_days)).sort((a, b) => a - b);
+  const sortedWeekend = Array.from(new Set(value.weekend_days))
+    .filter((d) => d >= 0 && d <= 6)
+    .sort((a, b) => a - b)
+    .slice(0, 2);
+  // Weekend days never stay in standard working days.
+  const sortedDays = Array.from(new Set(value.working_days))
+    .filter((d) => !sortedWeekend.includes(d))
+    .sort((a, b) => a - b);
   const base = {
     assigned_shift_id: value.assigned_shift_id || null,
     working_days: sortedDays.length > 0 ? sortedDays : null,
+    weekend_days: sortedWeekend.length > 0 ? sortedWeekend : null,
   };
 
   if (!value.schedule_custom_enabled) {
@@ -106,6 +117,12 @@ export function validateWorkConfigForm(
   value: WorkConfigFormValue,
   shifts: HrmShift[],
 ): string | null {
+  if (value.weekend_days.length > 2) {
+    return "Select at most 2 weekend days.";
+  }
+  if (value.weekend_days.some((day) => value.working_days.includes(day))) {
+    return "Weekend days cannot overlap with standard working days.";
+  }
   if (value.schedule_custom_enabled) {
     const start = value.schedule_start_time.trim();
     const end = value.schedule_end_time.trim();
@@ -181,10 +198,28 @@ export function WorkScheduleFields({
       : null;
 
   const toggleDay = (day: number) => {
+    if (value.weekend_days.includes(day)) return;
     const next = value.working_days.includes(day)
       ? value.working_days.filter((d) => d !== day)
       : [...value.working_days, day].sort((a, b) => a - b);
     setField("working_days", next);
+  };
+
+  const toggleWeekend = (day: number) => {
+    if (value.weekend_days.includes(day)) {
+      setField(
+        "weekend_days",
+        value.weekend_days.filter((d) => d !== day),
+      );
+      return;
+    }
+    if (value.weekend_days.length >= 2) return;
+    // Selecting a weekend day removes it from working days to prevent overlaps.
+    onChange({
+      ...value,
+      weekend_days: [...value.weekend_days, day].sort((a, b) => a - b),
+      working_days: value.working_days.filter((d) => d !== day),
+    });
   };
 
   const toggleCustomSchedule = (enabled: boolean) => {
@@ -242,22 +277,26 @@ export function WorkScheduleFields({
         <p className="mb-2 text-xs font-medium text-ink">Working days</p>
         <div className="flex flex-wrap gap-2">
           {WEEKDAY_OPTIONS.map((d) => {
-            const checked = value.working_days.includes(d.value);
+            const isWeekend = value.weekend_days.includes(d.value);
+            const checked = value.working_days.includes(d.value) && !isWeekend;
             return (
               <label
                 key={d.value}
-                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
-                  checked
-                    ? "border-ink bg-ink text-white"
-                    : "border-ink/15 bg-white text-muted hover:text-ink"
-                } ${disabled ? "cursor-not-allowed opacity-60" : ""}`}
+                title={isWeekend ? "Configured as weekend" : undefined}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
+                  isWeekend
+                    ? "cursor-not-allowed border-amber-200 bg-amber-50 text-amber-700 opacity-70"
+                    : checked
+                      ? "cursor-pointer border-ink bg-ink text-white"
+                      : "cursor-pointer border-ink/15 bg-white text-muted hover:text-ink"
+                } ${disabled || isWeekend ? "cursor-not-allowed opacity-60" : ""}`}
               >
                 <input
                   type="checkbox"
                   checked={checked}
                   onChange={() => toggleDay(d.value)}
                   className="sr-only"
-                  disabled={disabled}
+                  disabled={disabled || isWeekend}
                 />
                 {d.label}
               </label>
@@ -267,7 +306,12 @@ export function WorkScheduleFields({
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => setField("working_days", [1, 2, 3, 4, 5])}
+            onClick={() =>
+              setField(
+                "working_days",
+                [1, 2, 3, 4, 5].filter((d) => !value.weekend_days.includes(d)),
+              )
+            }
             disabled={disabled}
             className="cursor-pointer rounded-md border border-ink/12 bg-white px-2 py-1 text-[11px] font-medium text-muted hover:text-ink disabled:opacity-50"
           >
@@ -275,7 +319,12 @@ export function WorkScheduleFields({
           </button>
           <button
             type="button"
-            onClick={() => setField("working_days", [0, 1, 2, 3, 4, 5, 6])}
+            onClick={() =>
+              setField(
+                "working_days",
+                [0, 1, 2, 3, 4, 5, 6].filter((d) => !value.weekend_days.includes(d)),
+              )
+            }
             disabled={disabled}
             className="cursor-pointer rounded-md border border-ink/12 bg-white px-2 py-1 text-[11px] font-medium text-muted hover:text-ink disabled:opacity-50"
           >
@@ -295,6 +344,54 @@ export function WorkScheduleFields({
               : "No weekly pattern — falls back to payroll policy weekly offs."}
           </span>
         </div>
+      </div>
+
+      <div>
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs font-medium text-ink">Weekend</p>
+          <span className="text-[11px] text-muted">
+            {value.weekend_days.length}/2 selected · weekend days are never working days
+          </span>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {[6, 5, 4, 3, 2, 1, 0].map((day) => {
+            const option = WEEKDAY_OPTIONS.find((d) => d.value === day);
+            if (!option) return null;
+            const checked = value.weekend_days.includes(day);
+            const atMax = !checked && value.weekend_days.length >= 2;
+            return (
+              <label
+                key={day}
+                title={atMax ? "Maximum 2 weekend days" : undefined}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
+                  checked
+                    ? "cursor-pointer border-ink bg-ink text-white"
+                    : atMax
+                      ? "cursor-not-allowed border-ink/10 bg-nav text-muted opacity-60"
+                      : "cursor-pointer border-ink/15 bg-white text-muted hover:text-ink"
+                } ${disabled ? "cursor-not-allowed opacity-50" : ""}`}
+              >
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  onChange={() => toggleWeekend(day)}
+                  className="sr-only"
+                  disabled={disabled || atMax}
+                />
+                {option.label}
+              </label>
+            );
+          })}
+        </div>
+        <p className="mt-2 text-[11px] text-muted">
+          Select 1 or 2 weekend days (Saturday–Friday). Choosing a weekend day removes it from
+          standard working days so both never overlap.
+        </p>
+        {value.working_days.some((day) => value.weekend_days.includes(day)) ? (
+          <p className="mt-1 text-[11px] font-medium text-red-600">
+            Weekend days cannot overlap with standard working days.
+          </p>
+        ) : null}
       </div>
 
       <div className="rounded-lg border border-ink/8 bg-white px-3.5 py-3">

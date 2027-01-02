@@ -104,6 +104,7 @@ export const queryKeys = {
     adminList: (filters: AdminPaymentListParams = {}) =>
       [...queryKeys.payments.adminLists(), filters] as const,
     adminStats: () => [...queryKeys.payments.all, "admin-stats"] as const,
+    revenue: (year?: number | string) => [...queryKeys.payments.all, "revenue", year ?? "latest"] as const,
     userLists: () => [...queryKeys.payments.all, "user-list"] as const,
     userList: (filters: AdminPaymentListParams = {}) =>
       [...queryKeys.payments.userLists(), filters] as const,
@@ -158,6 +159,8 @@ export const queryKeys = {
         [...queryKeys.hrm.employees.all(), "list", filters] as const,
       directory: () => [...queryKeys.hrm.employees.all(), "directory"] as const,
       detail: (id: string) => [...queryKeys.hrm.employees.all(), "detail", id] as const,
+      salaryHistory: (id: string, filters: object = {}) =>
+        [...queryKeys.hrm.employees.all(), "salary-history", id, filters] as const,
     },
     departments: {
       all: () => [...queryKeys.hrm.all, "departments"] as const,
@@ -242,10 +245,20 @@ export const queryKeys = {
       leaveRequests: (filters: object = {}) =>
         [...queryKeys.hrm.me.all(), "leave-requests", filters] as const,
       directory: () => [...queryKeys.hrm.me.all(), "directory"] as const,
-      colleagueSchedules: (employeeId: string) =>
-        [...queryKeys.hrm.me.all(), "colleague-schedules", employeeId] as const,
       shiftExchanges: (filters: object = {}) =>
         [...queryKeys.hrm.me.all(), "shift-exchanges", filters] as const,
+      shiftExchangeCalendar: (month: string) =>
+        [...queryKeys.hrm.me.all(), "shift-exchanges", "calendar", month] as const,
+      shiftExchangeColleagues: (workDate: string) =>
+        [...queryKeys.hrm.me.all(), "shift-exchanges", "colleagues", workDate] as const,
+      shiftExchangeColleagueDetail: (workDate: string, employeeId: string) =>
+        [
+          ...queryKeys.hrm.me.all(),
+          "shift-exchanges",
+          "colleagues",
+          workDate,
+          employeeId,
+        ] as const,
       payslips: () => [...queryKeys.hrm.me.all(), "payslips"] as const,
       payslip: (id: string) => [...queryKeys.hrm.me.all(), "payslip", id] as const,
       performance: (filters: object = {}) =>

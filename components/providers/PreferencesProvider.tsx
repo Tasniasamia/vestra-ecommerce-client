@@ -154,12 +154,20 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
 
   const formatPrice = useCallback(
     (amount: number, from: string = BASE_CURRENCY) => {
-      const target = currencies.find((c) => c.code === currency);
-      const source = currencies.find((c) => c.code === from.toUpperCase());
-      if (!target || !source) {
-        return formatCurrencyMoney(amount, target?.symbol ?? "৳", language);
+      const numeric = Number(amount);
+      if (!Number.isFinite(numeric)) return "—";
+      const fromCode = (from || BASE_CURRENCY).toUpperCase();
+      const target = currencies.find((c) => c.code.toUpperCase() === currency.toUpperCase());
+      const source = currencies.find((c) => c.code.toUpperCase() === fromCode);
+      const sourceRate = Number(source?.rate_to_bdt ?? 0);
+      const targetRate = Number(target?.rate_to_bdt ?? 0);
+      // Unavailable / invalid rate: never invent a conversion; show the stored
+      // amount in its own currency so the value stays truthful.
+      if (!target || !source || !(sourceRate > 0) || !(targetRate > 0)) {
+        const symbol = source?.symbol ?? `${fromCode} `;
+        return formatCurrencyMoney(numeric, symbol, language);
       }
-      const converted = convertCurrencyAmount(amount, source, target);
+      const converted = convertCurrencyAmount(numeric, source, target);
       return formatCurrencyMoney(converted, target.symbol, language);
     },
     [currencies, currency, language],

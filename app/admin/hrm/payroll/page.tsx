@@ -1,5 +1,6 @@
 "use client";
 
+import { useMoney } from "@/hooks/use-money";
 import { Suspense, useMemo, useState } from "react";
 import Link from "next/link";
 import {
@@ -25,7 +26,6 @@ import { getApiErrorMessage } from "@/lib/api/client";
 import {
   currentYear,
   formatDate,
-  formatMoney,
   humanize,
   monthLabel,
 } from "@/lib/hrm-format";
@@ -35,6 +35,7 @@ import type {
   PayrollRunStatus,
 } from "@/lib/api/types";
 import { PermissionGate } from "@/components/hrm/PermissionGate";
+import { CurrencySelect } from "@/components/hrm/CurrencySelect";
 import { Pagination } from "@/components/common/Pagination";
 import {
   Badge,
@@ -100,6 +101,7 @@ const defaultPolicyForm = (): PolicyForm => ({
 });
 
 function PayrollContent() {
+  const money = useMoney();
   const canCreate = useHrmCan("hrm_payroll", "create");
   const { role } = useHrmRole();
   const canDeletePermission = useHrmCan("hrm_payroll", "delete");
@@ -205,7 +207,7 @@ function PayrollContent() {
       toast.error("Effective date is required.");
       return;
     }
-    if (!/^[A-Za-z]{3}$/.test(policyForm.currency.trim())) {
+    if (!policyForm.currency.trim()) {
       toast.error("Currency must be a 3-letter code (e.g. BDT).");
       return;
     }
@@ -418,13 +420,13 @@ function PayrollContent() {
                         <Badge tone={statusTone(run.status)}>{humanize(run.status)}</Badge>
                       </td>
                       <td className="px-4 py-3 text-right text-xs text-ink tabular-nums">
-                        {formatMoney(run.total_gross, run.currency)}
+                        {money(run.total_gross, run.currency)}
                       </td>
                       <td className="px-4 py-3 text-right text-xs text-ink tabular-nums">
-                        {formatMoney(run.total_deductions, run.currency)}
+                        {money(run.total_deductions, run.currency)}
                       </td>
                       <td className="px-4 py-3 text-right text-xs font-semibold text-ink tabular-nums">
-                        {formatMoney(run.total_net, run.currency)}
+                        {money(run.total_net, run.currency)}
                       </td>
                       <td className="px-4 py-3 text-right">
                         <div className="inline-flex items-center justify-end gap-1.5">
@@ -511,12 +513,12 @@ function PayrollContent() {
                       value={
                         p.late_deduction_method === "per_minute"
                           ? "Per minute (gross ÷ scheduled minutes)"
-                          : `${formatMoney(p.late_penalty_amount, p.currency)} / occurrence`
+                          : `${money(p.late_penalty_amount, p.currency)} / occurrence`
                       }
                     />
                     <PolicyStat
                       label="Early leave penalty"
-                      value={`${formatMoney(p.early_leave_penalty_amount, p.currency)}`}
+                      value={`${money(p.early_leave_penalty_amount, p.currency)}`}
                     />
                     <PolicyStat
                       label="Late free occurrences"
@@ -707,13 +709,10 @@ function PayrollContent() {
               />
             </Field>
             <Field label="Currency" required>
-              <input
+              <CurrencySelect
                 value={policyForm.currency}
-                onChange={(e) =>
-                  setPolicyForm({ ...policyForm, currency: e.target.value.toUpperCase() })
-                }
-                maxLength={3}
-                className={inputClass}
+                onChange={(code) => setPolicyForm({ ...policyForm, currency: code })}
+                disabled={createPolicy.isPending}
               />
             </Field>
             <Field label="Standard workday (minutes)">

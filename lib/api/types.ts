@@ -41,6 +41,7 @@ export interface SafeUser {
   is_active: boolean;
   last_login_at: string | null;
   created_at: string;
+  updated_at: string;
 }
 
 export interface TokenTimers {
@@ -80,10 +81,11 @@ export interface VerifyOtpPayload {
   reason: OtpReason;
 }
 
-export interface VerifyOtpResponseData {
+export interface VerifyOtpResponseData extends Partial<AuthSession> {
   email: string;
   reason: OtpReason;
   verified: boolean;
+  requiresVerification?: boolean;
   user?: SafeUser;
 }
 
@@ -144,6 +146,10 @@ export interface MeResponseData {
 export interface ListUsersParams {
   role?: UserRole;
   search?: string;
+  is_verified?: boolean;
+  is_active?: boolean;
+  sort_by?: string;
+  sort_dir?: "asc" | "desc";
   page?: number;
   limit?: number;
 }
@@ -1101,6 +1107,20 @@ export interface PaymentAggregateSummary {
   [key: string]: unknown;
 }
 
+export interface RevenueMonthPoint {
+  month: number;
+  label: string;
+  revenue: number;
+}
+
+export interface RevenueOverviewData {
+  years: number[];
+  year: number;
+  months: RevenueMonthPoint[];
+  total: number;
+  currency: string;
+}
+
 export interface PaginatedPaymentsData {
   payments: PaymentRecord[];
   pagination: PaginationMeta;
@@ -1183,6 +1203,8 @@ export type HrmEmployeeStatus = "active" | "on_leave" | "terminated";
 export interface HrmWorkDaysConfig {
   /** 0 = Sunday ... 6 = Saturday. Null = no weekly pattern configured (legacy). */
   working_days: number[] | null;
+  /** 0 = Sunday ... 6 = Saturday. Up to 2 configured weekend days. */
+  weekend_days?: number[] | null;
 }
 
 /** Effective shift resolved from assigned shift + per-employee overrides. */
@@ -1204,6 +1226,7 @@ export interface HrmEffectiveShift {
 export interface HrmWorkConfig {
   employment_type: HrmEmploymentType | string;
   working_days: number[] | null;
+  weekend_days?: number[] | null;
   effective_shift: HrmEffectiveShift;
 }
 
@@ -1214,6 +1237,7 @@ export interface HrmEmployeeRecord {
   department: string | null;
   designation: string | null;
   salary: string | number | null;
+  salary_currency?: string | null;
   joined_at: string | null;
   status: HrmEmployeeStatus;
   termination_date: string | null;
@@ -1221,6 +1245,7 @@ export interface HrmEmployeeRecord {
   employment_type: HrmEmploymentType;
   assigned_shift_id?: string | null;
   working_days?: number[] | null;
+  weekend_days?: number[] | null;
   schedule_start_time?: string | null;
   schedule_end_time?: string | null;
   schedule_break_minutes?: number | null;
@@ -1280,12 +1305,13 @@ export interface SalaryRevision {
   transport_allowance: string | number;
   other_allowances: string | number;
   currency: string;
-  change_type: "initial" | "increment" | "promotion" | "adjustment" | "correction";
+  change_type: "initial" | "increment" | "decrement" | "promotion" | "adjustment" | "correction";
   designation: string | null;
   department: string | null;
   reason: string | null;
   created_by: string | null;
   created_at: string;
+  updated_at?: string;
 }
 
 export interface HrmEmployeeDetailResponse {
@@ -1293,6 +1319,28 @@ export interface HrmEmployeeDetailResponse {
   salary_history: SalaryRevision[];
   permissions: EmployeePermission[];
   work_config?: HrmWorkConfig;
+  unchanged?: boolean;
+  message?: string;
+}
+
+export interface SalaryHistoryFilters {
+  from?: string;
+  to?: string;
+  change_type?:
+    | "initial"
+    | "increment"
+    | "decrement"
+    | "promotion"
+    | "adjustment"
+    | "correction";
+  department?: string;
+  page?: number;
+  limit?: number;
+}
+
+export interface PaginatedSalaryHistoryData {
+  salary_history: SalaryRevision[];
+  pagination: PaginationMeta;
 }
 
 export interface HrmEmployeeDirectoryItem {
@@ -1346,6 +1394,7 @@ export interface CreateEmployeePayload {
   present_address?: string;
   assigned_shift_id?: string | null;
   working_days?: number[] | null;
+  weekend_days?: number[] | null;
   schedule_start_time?: string | null;
   schedule_end_time?: string | null;
   schedule_break_minutes?: number | null;
@@ -1365,6 +1414,7 @@ export interface UpdateEmployeePayload {
   present_address?: string | null;
   assigned_shift_id?: string | null;
   working_days?: number[] | null;
+  weekend_days?: number[] | null;
   schedule_start_time?: string | null;
   schedule_end_time?: string | null;
   schedule_break_minutes?: number | null;
@@ -1380,7 +1430,7 @@ export interface SalaryRevisionPayload {
   transport_allowance?: number;
   other_allowances?: number;
   currency?: string;
-  change_type: "increment" | "promotion" | "adjustment" | "correction";
+  change_type: "increment" | "decrement" | "promotion" | "adjustment" | "correction";
   designation?: string;
   department?: string;
   reason?: string;
@@ -1417,32 +1467,45 @@ export interface CreateShiftPayload {
   is_active?: boolean;
 }
 
-export type HrmScheduleStatus = "assigned" | "completed" | "cancelled" | "swapped";
+export type HrmScheduleStatus =
+  | "assigned"
+  | "worked"
+  | "attempt"
+  | "absent"
+  | "completed"
+  | "cancelled"
+  | "swapped";
 
 export interface HrmSchedule {
   id: string;
   employee_id: string;
-  shift_id: string;
+  shift_id: string | null;
   work_date: string;
   scheduled_start: string;
   scheduled_end: string;
   status: HrmScheduleStatus;
   source_schedule_id: string | null;
+  shift_exchange_request_id: string | null;
+  /** Stored break/crosses snapshot (nullable on legacy rows). */
+  break_minutes: number | null;
+  crosses_midnight: boolean | null;
   created_at: string;
   updated_at: string;
   employee_name: string;
   employee_code: string | null;
+  employee_department?: string | null;
   employee_user_id: string;
+  employee_employment_type?: string | null;
   shift_name: string;
-  shift_start_time: string;
-  shift_end_time: string;
-  crosses_midnight: boolean;
-  break_minutes: number;
+  shift_start_time: string | null;
+  shift_end_time: string | null;
+  shift_crosses_midnight?: boolean;
+  shift_break_minutes?: number;
   grace_late_minutes: number;
   grace_early_minutes: number;
   notes?: string | null;
   is_derived?: boolean;
-  source?: "explicit" | "weekly_pattern" | string;
+  source?: "explicit" | "exchange" | "weekly_pattern" | string;
 }
 
 export interface HrmResolvedSchedule {
@@ -1456,8 +1519,10 @@ export interface HrmResolvedSchedule {
   graceLateMinutes: number;
   graceEarlyMinutes: number;
   status: HrmScheduleStatus;
-  source: "explicit" | "weekly_pattern";
+  source: "exchange" | "explicit" | "weekly_pattern";
   crossesMidnight: boolean;
+  employmentType?: string;
+  shiftExchangeRequestId?: string | null;
 }
 
 export interface MySchedulesData {
@@ -1625,6 +1690,7 @@ export interface HrmLeaveRequest {
   updated_at: string;
   employee_name: string;
   employee_code: string | null;
+  employee_department?: string | null;
   employee_user_id: string;
   employee_email: string;
   leave_type_name: string;
@@ -1641,6 +1707,8 @@ export interface ListLeaveRequestsParams {
   status?: HrmLeaveStatus | "";
   from?: string;
   to?: string;
+  search?: string;
+  department?: string;
 }
 
 export interface CreateLeaveRequestPayload {
@@ -1686,9 +1754,24 @@ export type HrmShiftExchangeStatus =
 export interface HrmShiftExchange {
   id: string;
   requester_employee_id: string;
-  requester_schedule_id: string;
+  requester_schedule_id: string | null;
   target_employee_id: string;
-  target_schedule_id: string;
+  target_schedule_id: string | null;
+  work_date: string;
+  requester_shift_id: string | null;
+  target_shift_id: string | null;
+  requester_shift_name: string;
+  target_shift_name: string;
+  requester_employment_type: string;
+  target_employment_type: string;
+  requester_scheduled_start: string;
+  requester_scheduled_end: string;
+  target_scheduled_start: string;
+  target_scheduled_end: string;
+  requester_break_minutes: number;
+  target_break_minutes: number;
+  requester_crosses_midnight: boolean;
+  target_crosses_midnight: boolean;
   status: HrmShiftExchangeStatus;
   requester_note: string | null;
   target_note: string | null;
@@ -1705,17 +1788,87 @@ export interface HrmShiftExchange {
   target_code: string | null;
   target_user_id: string;
   target_email: string;
+  /** Legacy aliases kept by the API for older rows. */
   requester_work_date: string;
   target_work_date: string;
-  requester_shift_name: string;
-  target_shift_name: string;
 }
 
 export interface CreateShiftExchangePayload {
-  requester_schedule_id: string;
-  target_schedule_id: string;
+  work_date: string;
   target_employee_id: string;
   requester_note?: string;
+}
+
+export type ShiftExchangeCalendarReason =
+  | "past"
+  | "today"
+  | "weekly_off"
+  | "holiday"
+  | "leave"
+  | "existing_exchange"
+  | "no_schedule";
+
+export interface ShiftExchangeScheduleView {
+  work_date: string;
+  shift_id: string | null;
+  shift_name: string;
+  employment_type: string;
+  employment_type_label: string;
+  scheduled_start: string;
+  scheduled_end: string;
+  break_minutes: number;
+  crosses_midnight: boolean;
+  source: "exchange" | "explicit" | "weekly_pattern";
+  schedule_id: string | null;
+  status: HrmScheduleStatus;
+}
+
+export interface ShiftExchangeCalendarDay {
+  date: string;
+  selectable: boolean;
+  reason: ShiftExchangeCalendarReason | null;
+  schedule: ShiftExchangeScheduleView | null;
+}
+
+export interface ShiftExchangeCalendarData {
+  today: string;
+  from: string;
+  to: string;
+  work_config: {
+    employment_type: string;
+    employment_type_label: string;
+    working_days: number[] | null;
+    effective_shift: HrmEffectiveShift;
+  };
+  days: ShiftExchangeCalendarDay[];
+}
+
+export interface ShiftExchangeColleagueOption {
+  employee_id: string;
+  full_name: string;
+  employee_code: string | null;
+  department: string | null;
+  designation: string | null;
+  schedule: ShiftExchangeScheduleView;
+}
+
+export interface ShiftExchangeColleaguesData {
+  work_date: string;
+  requester_schedule: ShiftExchangeScheduleView;
+  colleagues: ShiftExchangeColleagueOption[];
+}
+
+export interface ShiftExchangeColleagueDetailData {
+  work_date: string;
+  requester_schedule: ShiftExchangeScheduleView;
+  employee: {
+    id: string;
+    full_name: string;
+    employee_code: string | null;
+    department: string | null;
+    designation: string | null;
+  };
+  schedule: ShiftExchangeScheduleView;
 }
 
 export interface ShiftExchangeTokenPreview {
@@ -2299,23 +2452,6 @@ export interface EmployeeDashboard {
   payslip_count: number;
   recent_activity: HrmAuditLog[];
   unread_notifications: number;
-}
-
-export interface ColleagueSchedulesData {
-  employee: { id: string };
-  from: string;
-  to: string;
-  schedules: Array<{
-    id: string;
-    employee_id: string;
-    employee_name: string;
-    work_date: string;
-    shift_id: string;
-    shift_name: string;
-    scheduled_start: string;
-    scheduled_end: string;
-    status: string;
-  }>;
 }
 
 /* ==========================================================================

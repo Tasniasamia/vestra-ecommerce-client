@@ -2,19 +2,15 @@
 
 import { Suspense, useMemo, useState } from "react";
 import {
-  CalendarDays,
   CalendarRange,
   Clock,
   Pencil,
   Plus,
   Trash2,
-  Users,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
-  useBulkSchedule,
   useCancelSchedule,
-  useCreateSchedule,
   useCreateShift,
   useDeleteShift,
   useHrmEmployeeDirectory,
@@ -28,7 +24,6 @@ import { getApiErrorMessage } from "@/lib/api/client";
 import {
   formatDate,
   formatTime,
-  humanize,
   shiftDate,
   todayDhakaDate,
 } from "@/lib/hrm-format";
@@ -49,20 +44,11 @@ import {
   Modal,
   PageHeader,
   inputClass,
+  scheduleStatusLabel,
   selectClass,
   statusTone,
   Tabs,
 } from "@/components/hrm/ui";
-
-const DAY_OPTIONS = [
-  { value: 1, label: "Mon" },
-  { value: 2, label: "Tue" },
-  { value: 3, label: "Wed" },
-  { value: 4, label: "Thu" },
-  { value: 5, label: "Fri" },
-  { value: 6, label: "Sat" },
-  { value: 0, label: "Sun" },
-];
 
 interface ShiftFormState {
   name: string;
@@ -118,27 +104,12 @@ function SchedulesContent() {
   const { data: shiftsData } = useHrmShifts();
   const employees = dirData?.employees ?? [];
   const shifts = shiftsData?.shifts ?? [];
-  const activeShifts = shifts.filter((s) => s.is_active);
 
-  const createSchedule = useCreateSchedule();
-  const bulkSchedule = useBulkSchedule();
   const updateSchedule = useUpdateSchedule();
   const cancelSchedule = useCancelSchedule();
 
   const schedules = data?.schedules ?? [];
   const pagination = data?.pagination;
-
-  const [singleOpen, setSingleOpen] = useState(false);
-  const [singleForm, setSingleForm] = useState({ employee_id: "", shift_id: "", work_date: todayDhakaDate() });
-
-  const [bulkOpen, setBulkOpen] = useState(false);
-  const [bulkForm, setBulkForm] = useState({
-    employee_ids: [] as string[],
-    shift_id: "",
-    from_date: todayDhakaDate(),
-    to_date: shiftDate(todayDhakaDate(), 6),
-    weekdays: [1, 2, 3, 4, 5] as number[],
-  });
 
   const [editSchedule, setEditSchedule] = useState<HrmSchedule | null>(null);
   const [editForm, setEditForm] = useState({ shift_id: "", work_date: "" });
@@ -233,91 +204,12 @@ function SchedulesContent() {
     }
   };
 
-  const openSingle = () => {
-    setSingleForm({
-      employee_id: employees[0]?.id ?? "",
-      shift_id: activeShifts[0]?.id ?? "",
-      work_date: todayDhakaDate(),
-    });
-    setSingleOpen(true);
-  };
-
-  const saveSingle = () => {
-    if (!singleForm.employee_id || !singleForm.shift_id || !singleForm.work_date) {
-      toast.error("Employee, shift and work date are required.");
-      return;
-    }
-    createSchedule.mutate(singleForm, {
-      onSuccess: () => {
-        toast.success("Shift scheduled.");
-        setSingleOpen(false);
-        setTab("schedules");
-      },
-      onError: (err) => toast.error(getApiErrorMessage(err)),
-    });
-  };
-
-  const openBulk = () => {
-    setBulkForm({
-      employee_ids: [],
-      shift_id: activeShifts[0]?.id ?? "",
-      from_date: todayDhakaDate(),
-      to_date: shiftDate(todayDhakaDate(), 6),
-      weekdays: [1, 2, 3, 4, 5],
-    });
-    setBulkOpen(true);
-  };
-
-  const bulkDates = useMemo(() => {
-    if (!bulkForm.from_date || !bulkForm.to_date || bulkForm.to_date < bulkForm.from_date) return [];
-    const out: string[] = [];
-    let cursor = bulkForm.from_date;
-    let guard = 0;
-    while (cursor <= bulkForm.to_date && guard < 366) {
-      const jsDay = new Date(`${cursor}T00:00:00`).getDay();
-      if (bulkForm.weekdays.includes(jsDay)) out.push(cursor);
-      cursor = shiftDate(cursor, 1);
-      guard += 1;
-    }
-    return out.slice(0, 92);
-  }, [bulkForm.from_date, bulkForm.to_date, bulkForm.weekdays]);
-
-  const saveBulk = () => {
-    if (bulkForm.employee_ids.length === 0) {
-      toast.error("Select at least one employee.");
-      return;
-    }
-    if (!bulkForm.shift_id) {
-      toast.error("Select a shift.");
-      return;
-    }
-    if (bulkDates.length === 0) {
-      toast.error("No eligible work dates in that range. Check dates and weekdays.");
-      return;
-    }
-    bulkSchedule.mutate(
-      {
-        employee_ids: bulkForm.employee_ids,
-        shift_id: bulkForm.shift_id,
-        work_dates: bulkDates,
-      },
-      {
-        onSuccess: (result) => {
-          const skipped = result.skipped?.length ?? 0;
-          toast.success(
-            `Scheduled ${result.created} shift(s)${skipped ? `, skipped ${skipped} duplicate(s)` : ""}.`,
-          );
-          setBulkOpen(false);
-          setTab("schedules");
-        },
-        onError: (err) => toast.error(getApiErrorMessage(err)),
-      },
-    );
-  };
-
   const openEditSchedule = (schedule: HrmSchedule) => {
     setEditSchedule(schedule);
-    setEditForm({ shift_id: schedule.shift_id, work_date: schedule.work_date.slice(0, 10) });
+    setEditForm({
+      shift_id: schedule.shift_id ?? "",
+      work_date: schedule.work_date.slice(0, 10),
+    });
   };
 
   const saveEditSchedule = () => {
@@ -348,59 +240,21 @@ function SchedulesContent() {
     });
   };
 
-  const toggleBulkEmployee = (id: string) => {
-    setBulkForm((prev) => ({
-      ...prev,
-      employee_ids: prev.employee_ids.includes(id)
-        ? prev.employee_ids.filter((x) => x !== id)
-        : [...prev.employee_ids, id],
-    }));
-  };
-
-  const toggleWeekday = (value: number) => {
-    setBulkForm((prev) => ({
-      ...prev,
-      weekdays: prev.weekdays.includes(value)
-        ? prev.weekdays.filter((d) => d !== value)
-        : [...prev.weekdays, value],
-    }));
-  };
-
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Shifts & Schedules"
-        description="Define shift timings with grace and break rules, assign daily rosters and manage bulk schedules."
+        title="Shifts & Recorded Schedules"
+        description="Define shift templates and review recorded schedules. Completed days are recorded automatically after day end from recurring work patterns; confirmed shift exchanges add only their exchanged-date assignment."
         actions={
-          <>
-            {tab === "schedules" && canCreate ? (
-              <>
-                <button
-                  type="button"
-                  onClick={openBulk}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-ink/15 bg-white px-3.5 py-2 text-sm font-medium text-ink hover:bg-nav"
-                >
-                  <Users className="size-4" /> Bulk Assign
-                </button>
-                <button
-                  type="button"
-                  onClick={openSingle}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-ink px-3.5 py-2 text-sm font-medium text-white hover:bg-ink/90"
-                >
-                  <Plus className="size-4" /> Schedule Shift
-                </button>
-              </>
-            ) : null}
-            {tab === "shifts" && canCreate ? (
-              <button
-                type="button"
-                onClick={openCreateShift}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-ink px-3.5 py-2 text-sm font-medium text-white hover:bg-ink/90"
-              >
-                <Plus className="size-4" /> Add Shift
-              </button>
-            ) : null}
-          </>
+          tab === "shifts" && canCreate ? (
+            <button
+              type="button"
+              onClick={openCreateShift}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-ink px-3.5 py-2 text-sm font-medium text-white hover:bg-ink/90"
+            >
+              <Plus className="size-4" /> Add Shift
+            </button>
+          ) : null
         }
       />
 
@@ -408,13 +262,18 @@ function SchedulesContent() {
         value={tab}
         onChange={setTab}
         items={[
-          { id: "schedules", label: "Rosters & Schedules", count: pagination?.total },
+          { id: "schedules", label: "Recorded Schedules", count: pagination?.total },
           { id: "shifts", label: "Shift Templates", count: shifts.length },
         ]}
       />
 
       {tab === "schedules" ? (
         <Card>
+          <div className="mb-4 rounded-lg border border-ink/8 bg-nav/40 px-3.5 py-2.5 text-[11px] text-muted">
+            This view lists recorded schedules only: completed past dates generated by the daily
+            day-end job and confirmed exchange assignments for their exchanged date. Recurring
+            future patterns are calculated dynamically when needed and are not pre-generated rows.
+          </div>
           <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
             <Field label="From">
               <input
@@ -465,8 +324,12 @@ function SchedulesContent() {
                 className={selectClass}
               >
                 <option value="">All statuses</option>
-                <option value="completed">Completed</option>
-                <option value="swapped">Swapped</option>
+                <option value="worked">Worked</option>
+                <option value="attempt">Attempt</option>
+                <option value="absent">Absent</option>
+                <option value="assigned">Confirmed exchange / legacy</option>
+                <option value="completed">Completed (historical)</option>
+                <option value="swapped">Swapped (historical)</option>
                 <option value="cancelled">Cancelled</option>
               </select>
             </Field>
@@ -488,8 +351,15 @@ function SchedulesContent() {
           </div>
 
           {isError ? (
-            <div className="mb-4">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <ErrorBanner message={getApiErrorMessage(error, "Unable to load schedules.")} />
+              <button
+                type="button"
+                onClick={() => refetch()}
+                className="cursor-pointer rounded-lg border border-ink/15 px-3 py-1.5 text-xs font-medium text-ink"
+              >
+                Retry
+              </button>
             </div>
           ) : null}
 
@@ -497,20 +367,9 @@ function SchedulesContent() {
             <p className="py-12 text-center text-xs text-muted">Loading schedules...</p>
           ) : schedules.length === 0 ? (
             <EmptyState
-              title="No schedules found"
-              description="Adjust the date range or schedule a shift manually. This list shows only saved schedule records; recurring weekly patterns are resolved automatically on each employee's own schedule and are not listed here as future rows."
+              title="No recorded schedules found"
+              description="Adjust the date range or filters. Records are created automatically after each day ends and when a shift exchange is approved, so there is no manual future schedule generation."
               icon={CalendarRange}
-              action={
-                canCreate ? (
-                  <button
-                    type="button"
-                    onClick={openSingle}
-                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-ink px-3.5 py-2 text-sm font-medium text-white"
-                  >
-                    <Plus className="size-4" /> Schedule Shift
-                  </button>
-                ) : undefined
-              }
             />
           ) : (
             <div className="overflow-x-auto rounded-lg border border-ink/8">
@@ -526,58 +385,77 @@ function SchedulesContent() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {schedules.map((s) => (
-                    <tr key={s.id} className="hover:bg-nav/40">
-                      <td className="px-4 py-3">
-                        <p className="font-medium text-ink">{s.employee_name}</p>
-                        <p className="text-xs text-muted">{s.employee_code ?? "—"}</p>
-                      </td>
-                      <td className="px-4 py-3 text-xs text-ink whitespace-nowrap">
-                        {formatDate(s.work_date)}
-                      </td>
-                      <td className="px-4 py-3">
-                        <p className="text-xs font-medium text-ink">{s.shift_name}</p>
-                        <p className="text-[11px] text-muted">
-                          Break {s.break_minutes}m · Grace {s.grace_late_minutes}m / {s.grace_early_minutes}m
-                        </p>
-                      </td>
-                      <td className="px-4 py-3 text-xs text-muted whitespace-nowrap">
-                        {formatTime(s.scheduled_start)} – {formatTime(s.scheduled_end)}
-                        {s.crosses_midnight ? " (+1d)" : ""}
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <Badge tone={statusTone(s.status)}>{humanize(s.status)}</Badge>
-                        </div>
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="flex items-center justify-end gap-1.5">
-                          {canUpdate &&
-                          (s.status === "assigned" || s.status === "swapped") ? (
-                            <button
-                              type="button"
-                              onClick={() => openEditSchedule(s)}
-                              title="Edit schedule"
-                              className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md border border-ink/12 text-ink hover:bg-nav"
-                            >
-                              <Pencil className="size-3.5" />
-                            </button>
+                  {schedules.map((s) => {
+                    const breakMinutes = s.break_minutes ?? s.shift_break_minutes ?? 0;
+                    const crossesMidnight =
+                      s.crosses_midnight ?? s.shift_crosses_midnight ?? false;
+                    const isExchange = Boolean(s.shift_exchange_request_id);
+                    const isEditableLegacy = s.status === "assigned" && !isExchange;
+                    return (
+                      <tr key={s.id} className="hover:bg-nav/40">
+                        <td className="px-4 py-3">
+                          <p className="font-medium text-ink">{s.employee_name}</p>
+                          <p className="text-xs text-muted">{s.employee_code ?? "—"}</p>
+                        </td>
+                        <td className="px-4 py-3 text-xs text-ink whitespace-nowrap">
+                          {formatDate(s.work_date)}
+                          {isExchange ? (
+                            <p className="mt-0.5 text-[10px] text-blue-700">Shift exchange</p>
                           ) : null}
-                          {canDelete && s.status === "assigned" ? (
-                            <button
-                              type="button"
-                              onClick={() => handleCancelSchedule(s)}
-                              disabled={cancelSchedule.isPending}
-                              title="Cancel schedule"
-                              className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md border border-red-200 bg-red-50 text-red-600 hover:bg-red-100 disabled:opacity-50"
-                            >
-                              <Trash2 className="size-3.5" />
-                            </button>
-                          ) : null}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
+                        </td>
+                        <td className="px-4 py-3">
+                          <p className="text-xs font-medium text-ink">{s.shift_name}</p>
+                          <p className="text-[11px] text-muted">
+                            Break {breakMinutes}m · Grace {s.grace_late_minutes}m /{" "}
+                            {s.grace_early_minutes}m
+                          </p>
+                        </td>
+                        <td className="px-4 py-3 text-xs text-muted whitespace-nowrap">
+                          {formatTime(s.scheduled_start)} – {formatTime(s.scheduled_end)}
+                          {crossesMidnight ? " (+1d)" : ""}
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Badge tone={statusTone(s.status)}>
+                              {scheduleStatusLabel(s.status, isExchange)}
+                            </Badge>
+                          </div>
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="flex items-center justify-end gap-1.5">
+                            {canUpdate && isEditableLegacy ? (
+                              <button
+                                type="button"
+                                onClick={() => openEditSchedule(s)}
+                                title="Edit legacy assignment"
+                                className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md border border-ink/12 text-ink hover:bg-nav"
+                              >
+                                <Pencil className="size-3.5" />
+                              </button>
+                            ) : null}
+                            {canDelete && isEditableLegacy ? (
+                              <button
+                                type="button"
+                                onClick={() => handleCancelSchedule(s)}
+                                disabled={cancelSchedule.isPending}
+                                title="Cancel legacy assignment"
+                                className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md border border-red-200 bg-red-50 text-red-600 hover:bg-red-100 disabled:opacity-50"
+                              >
+                                <Trash2 className="size-3.5" />
+                              </button>
+                            ) : null}
+                            {isExchange ? (
+                              <span className="text-[10px] whitespace-nowrap text-muted">
+                                Managed by exchange workflow
+                              </span>
+                            ) : !isEditableLegacy ? (
+                              <span className="text-[11px] text-muted">—</span>
+                            ) : null}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -684,220 +562,6 @@ function SchedulesContent() {
         </div>
       )}
 
-      {/* Single schedule modal */}
-      <Modal
-        open={singleOpen}
-        onClose={() => setSingleOpen(false)}
-        title="Schedule a Shift"
-        description="Assign a shift template to one employee for a specific work date."
-        footer={
-          <>
-            <button
-              type="button"
-              onClick={() => setSingleOpen(false)}
-              className="cursor-pointer rounded-lg border border-ink/15 bg-white px-4 py-2 text-sm font-medium text-ink hover:bg-nav"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={saveSingle}
-              disabled={createSchedule.isPending}
-              className="cursor-pointer rounded-lg bg-ink px-4 py-2 text-sm font-medium text-white hover:bg-ink/90 disabled:opacity-60"
-            >
-              {createSchedule.isPending ? "Scheduling..." : "Schedule"}
-            </button>
-          </>
-        }
-      >
-        <div className="grid grid-cols-1 gap-4">
-          <Field label="Employee" required>
-            <select
-              value={singleForm.employee_id}
-              onChange={(e) => setSingleForm({ ...singleForm, employee_id: e.target.value })}
-              className={selectClass}
-            >
-              <option value="">Select employee</option>
-              {employees.map((e) => (
-                <option key={e.id} value={e.id}>
-                  {e.full_name} {e.employee_code ? `(${e.employee_code})` : ""}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Shift" required>
-            <select
-              value={singleForm.shift_id}
-              onChange={(e) => setSingleForm({ ...singleForm, shift_id: e.target.value })}
-              className={selectClass}
-            >
-              <option value="">Select shift</option>
-              {activeShifts.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name} ({formatTime(s.start_time)}–{formatTime(s.end_time)})
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Work date" required>
-            <input
-              type="date"
-              value={singleForm.work_date}
-              onChange={(e) => setSingleForm({ ...singleForm, work_date: e.target.value })}
-              className={inputClass}
-            />
-          </Field>
-          {activeShifts.length === 0 ? (
-            <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
-              No active shifts available. Create an active shift template first.
-            </p>
-          ) : null}
-        </div>
-      </Modal>
-
-      {/* Bulk schedule modal */}
-      <Modal
-        open={bulkOpen}
-        onClose={() => setBulkOpen(false)}
-        title="Bulk Shift Assignment"
-        description="Assign one shift across multiple employees and dates. Existing schedules for the same date are skipped."
-        size="lg"
-        footer={
-          <>
-            <button
-              type="button"
-              onClick={() => setBulkOpen(false)}
-              className="cursor-pointer rounded-lg border border-ink/15 bg-white px-4 py-2 text-sm font-medium text-ink hover:bg-nav"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={saveBulk}
-              disabled={bulkSchedule.isPending}
-              className="cursor-pointer rounded-lg bg-ink px-4 py-2 text-sm font-medium text-white hover:bg-ink/90 disabled:opacity-60"
-            >
-              {bulkSchedule.isPending
-                ? "Assigning..."
-                : `Assign ${bulkDates.length * bulkForm.employee_ids.length} Shift(s)`}
-            </button>
-          </>
-        }
-      >
-        <div className="space-y-4">
-          <Field label="Shift" required>
-            <select
-              value={bulkForm.shift_id}
-              onChange={(e) => setBulkForm({ ...bulkForm, shift_id: e.target.value })}
-              className={selectClass}
-            >
-              <option value="">Select shift</option>
-              {activeShifts.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name} ({formatTime(s.start_time)}–{formatTime(s.end_time)})
-                </option>
-              ))}
-            </select>
-          </Field>
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Field label="From date" required>
-              <input
-                type="date"
-                value={bulkForm.from_date}
-                onChange={(e) => setBulkForm({ ...bulkForm, from_date: e.target.value })}
-                className={inputClass}
-              />
-            </Field>
-            <Field label="To date" required>
-              <input
-                type="date"
-                value={bulkForm.to_date}
-                onChange={(e) => setBulkForm({ ...bulkForm, to_date: e.target.value })}
-                className={inputClass}
-              />
-            </Field>
-          </div>
-
-          <div>
-            <p className="mb-1.5 text-xs font-medium text-ink">Repeat on days</p>
-            <div className="flex flex-wrap gap-1.5">
-              {DAY_OPTIONS.map((d) => {
-                const on = bulkForm.weekdays.includes(d.value);
-                return (
-                  <button
-                    key={d.value}
-                    type="button"
-                    onClick={() => toggleWeekday(d.value)}
-                    className={`cursor-pointer rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
-                      on ? "bg-ink text-white" : "bg-nav text-muted hover:text-ink"
-                    }`}
-                  >
-                    {d.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div>
-            <div className="mb-1.5 flex items-center justify-between gap-2">
-              <p className="text-xs font-medium text-ink">
-                Employees ({bulkForm.employee_ids.length} selected)
-              </p>
-              <button
-                type="button"
-                onClick={() =>
-                  setBulkForm((prev) => ({
-                    ...prev,
-                    employee_ids:
-                      prev.employee_ids.length === employees.length
-                        ? []
-                        : employees.map((e) => e.id),
-                  }))
-                }
-                className="cursor-pointer text-xs font-medium text-ink underline"
-              >
-                {bulkForm.employee_ids.length === employees.length && employees.length > 0
-                  ? "Clear all"
-                  : "Select all"}
-              </button>
-            </div>
-            <div className="grid max-h-52 grid-cols-1 gap-1.5 overflow-y-auto rounded-lg border border-ink/8 p-2 sm:grid-cols-2">
-              {employees.map((e) => {
-                const checked = bulkForm.employee_ids.includes(e.id);
-                return (
-                  <label
-                    key={e.id}
-                    className={`flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-2 text-xs transition-colors ${
-                      checked ? "bg-ink/5 text-ink" : "text-muted hover:bg-nav"
-                    }`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() => toggleBulkEmployee(e.id)}
-                      className="size-3.5 cursor-pointer accent-ink"
-                    />
-                    <span className="truncate">
-                      {e.full_name}
-                      {e.employee_code ? ` · ${e.employee_code}` : ""}
-                    </span>
-                  </label>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="rounded-lg bg-nav/60 px-4 py-3 text-xs text-muted">
-            Will generate <strong className="text-ink">{bulkDates.length}</strong> work date(s) ×{" "}
-            <strong className="text-ink">{bulkForm.employee_ids.length}</strong> employee(s) ={" "}
-            <strong className="text-ink">{bulkDates.length * bulkForm.employee_ids.length}</strong>{" "}
-            schedule slot(s). Duplicate dates are skipped by the server.
-          </div>
-        </div>
-      </Modal>
-
       {/* Edit schedule modal */}
       <Modal
         open={Boolean(editSchedule)}
@@ -935,6 +599,7 @@ function SchedulesContent() {
               onChange={(e) => setEditForm({ ...editForm, shift_id: e.target.value })}
               className={selectClass}
             >
+              <option value="">Keep current shift</option>
               {shifts.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.name}

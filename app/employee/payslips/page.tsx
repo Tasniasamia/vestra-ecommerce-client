@@ -1,5 +1,6 @@
 "use client";
 
+import { useMoney } from "@/hooks/use-money";
 import { Suspense, useState } from "react";
 import {
   Banknote,
@@ -14,7 +15,6 @@ import {
   formatDate,
   formatDateTime,
   formatDuration,
-  formatMoney,
   humanize,
 } from "@/lib/hrm-format";
 import type { EmployeePayslip } from "@/lib/api/types";
@@ -49,6 +49,7 @@ function grossOf(rev: {
 }
 
 function EmployeePayslipsPageContent() {
+  const money = useMoney();
   const { data, isLoading, isError, error, refetch } = useMyPayslips();
   const { data: profileData } = useEmployeeProfile();
   const [detailId, setDetailId] = useState<string | null>(null);
@@ -77,7 +78,7 @@ function EmployeePayslipsPageContent() {
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <StatCard
           label="Current gross"
-          value={current ? formatMoney(grossOf(current), current.currency) : "—"}
+          value={current ? money(grossOf(current), current.currency) : "—"}
           sub={current ? `Effective ${formatDate(current.effective_from)}` : "No salary recorded"}
           icon={Wallet}
           tone="info"
@@ -90,14 +91,14 @@ function EmployeePayslipsPageContent() {
         />
         <StatCard
           label="Net paid"
-          value={formatMoney(totalPaid, payslips[0]?.currency ?? "BDT")}
+          value={money(totalPaid, payslips[0]?.currency ?? "BDT")}
           sub="Across paid payslips"
           icon={Banknote}
           tone="success"
         />
         <StatCard
           label="Total deductions"
-          value={formatMoney(totalDeductions, payslips[0]?.currency ?? "BDT")}
+          value={money(totalDeductions, payslips[0]?.currency ?? "BDT")}
           sub="Late, absence, leave, adjustments"
           icon={TrendingUp}
           tone="warning"
@@ -155,13 +156,13 @@ function EmployeePayslipsPageContent() {
                       {formatDate(p.pay_date)}
                     </td>
                     <td className={`${tableCellClass()} text-xs text-ink tabular-nums whitespace-nowrap`}>
-                      {formatMoney(p.gross_salary, p.currency)}
+                      {money(p.gross_salary, p.currency)}
                     </td>
                     <td className={`${tableCellClass()} text-xs text-muted tabular-nums whitespace-nowrap`}>
-                      {formatMoney(p.total_deductions, p.currency)}
+                      {money(p.total_deductions, p.currency)}
                     </td>
                     <td className={`${tableCellClass()} text-xs font-semibold text-emerald-700 tabular-nums whitespace-nowrap`}>
-                      {formatMoney(p.net_pay, p.currency)}
+                      {money(p.net_pay, p.currency)}
                     </td>
                     <td className={tableCellClass()}>
                       <Badge tone={statusTone(p.status)}>{humanize(p.status)}</Badge>
@@ -246,7 +247,7 @@ function EmployeePayslipsPageContent() {
               <div className="flex items-center justify-between rounded-lg bg-ink px-3 py-2.5 text-white">
                 <span className="text-[11px] uppercase opacity-70">Gross monthly</span>
                 <span className="font-semibold tabular-nums">
-                  {formatMoney(grossOf(current), current.currency)}
+                  {money(grossOf(current), current.currency)}
                 </span>
               </div>
             </div>
@@ -304,7 +305,7 @@ function EmployeePayslipsPageContent() {
                         ) : null}
                       </td>
                       <td className={`${tableCellClass()} text-xs font-medium text-ink tabular-nums whitespace-nowrap`}>
-                        {formatMoney(grossOf(rev), rev.currency)}
+                        {money(grossOf(rev), rev.currency)}
                       </td>
                       <td className={`${tableCellClass()} max-w-[240px] text-xs text-muted`}>
                         {rev.reason || "—"}
@@ -324,7 +325,7 @@ function EmployeePayslipsPageContent() {
         title="Payslip Details"
         description={
           detail
-            ? `${formatDate(detail.period_start)} – ${formatDate(detail.period_end)} · ${formatMoney(
+            ? `${formatDate(detail.period_start)} – ${formatDate(detail.period_end)} · ${money(
                 detail.net_pay,
                 detail.currency,
               )}`
@@ -352,17 +353,18 @@ function EmployeePayslipsPageContent() {
 }
 
 function PayslipBreakdown({ payslip: p }: { payslip: EmployeePayslip }) {
+  const money = useMoney();
   return (
     <div className="space-y-5 text-xs">
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <MiniStat label="Gross salary" value={formatMoney(p.gross_salary, p.currency)} />
-        <MiniStat label="Prorated gross" value={formatMoney(p.prorated_gross, p.currency)} />
+        <MiniStat label="Gross salary" value={money(p.gross_salary, p.currency)} />
+        <MiniStat label="Prorated gross" value={money(p.prorated_gross, p.currency)} />
         <MiniStat
           label="Deductions"
-          value={formatMoney(p.total_deductions, p.currency)}
+          value={money(p.total_deductions, p.currency)}
           tone="danger"
         />
-        <MiniStat label="Net pay" value={formatMoney(p.net_pay, p.currency)} tone="success" />
+        <MiniStat label="Net pay" value={money(p.net_pay, p.currency)} tone="success" />
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -389,45 +391,45 @@ function PayslipBreakdown({ payslip: p }: { payslip: EmployeePayslip }) {
             Earnings & Deductions
           </h3>
           <dl className="space-y-2">
-            <Row label="Basic" value={formatMoney(p.basic_salary, p.currency)} />
-            <Row label="Allowances" value={formatMoney(p.allowances_total, p.currency)} />
+            <Row label="Basic" value={money(p.basic_salary, p.currency)} />
+            <Row label="Allowances" value={money(p.allowances_total, p.currency)} />
             <Row
               label={`Overtime (${formatDuration(p.overtime_minutes)})`}
-              value={`+ ${formatMoney(p.overtime_pay, p.currency)}`}
+              value={`+ ${money(p.overtime_pay, p.currency)}`}
               positive
             />
             <Row
               label={`Late (${p.late_count}× · ${p.total_late_minutes} min)`}
-              value={`− ${formatMoney(p.late_deduction, p.currency)}`}
+              value={`− ${money(p.late_deduction, p.currency)}`}
             />
             <Row
               label={`Early leave (${p.early_leave_count}× · ${p.total_early_minutes} min)`}
-              value={`− ${formatMoney(p.early_leave_deduction, p.currency)}`}
+              value={`− ${money(p.early_leave_deduction, p.currency)}`}
             />
             <Row
               label="Absence"
-              value={`− ${formatMoney(p.absence_deduction, p.currency)}`}
+              value={`− ${money(p.absence_deduction, p.currency)}`}
             />
             <Row
               label="Unpaid leave"
-              value={`− ${formatMoney(p.unpaid_leave_deduction, p.currency)}`}
+              value={`− ${money(p.unpaid_leave_deduction, p.currency)}`}
             />
             <Row
               label="Half day"
-              value={`− ${formatMoney(p.half_day_deduction, p.currency)}`}
+              value={`− ${money(p.half_day_deduction, p.currency)}`}
             />
             <Row
               label="Unpaid holiday"
-              value={`− ${formatMoney(p.unpaid_holiday_deduction, p.currency)}`}
+              value={`− ${money(p.unpaid_holiday_deduction, p.currency)}`}
             />
             <Row
               label="Adjustments (additions)"
-              value={`+ ${formatMoney(p.adjustments_addition, p.currency)}`}
+              value={`+ ${money(p.adjustments_addition, p.currency)}`}
               positive
             />
             <Row
               label="Adjustments (deductions)"
-              value={`− ${formatMoney(p.adjustments_deduction, p.currency)}`}
+              value={`− ${money(p.adjustments_deduction, p.currency)}`}
             />
           </dl>
         </div>
@@ -560,10 +562,11 @@ function SalaryRow({
   value: string | number;
   currency: string;
 }) {
+  const money = useMoney();
   return (
     <div className="flex items-center justify-between rounded-lg bg-nav/50 px-3 py-2">
       <span className="text-muted">{label}</span>
-      <span className="font-medium text-ink tabular-nums">{formatMoney(value, currency)}</span>
+      <span className="font-medium text-ink tabular-nums">{money(value, currency)}</span>
     </div>
   );
 }

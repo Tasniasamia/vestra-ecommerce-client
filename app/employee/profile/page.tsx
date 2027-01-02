@@ -1,5 +1,6 @@
 "use client";
 
+import { useMoney } from "@/hooks/use-money";
 import { Suspense } from "react";
 
 import {
@@ -19,7 +20,6 @@ import { getApiErrorMessage } from "@/lib/api/client";
 import {
   formatDate,
   formatDateTime,
-  formatMoney,
   formatTime,
   formatWorkingDays,
   humanize,
@@ -76,6 +76,7 @@ function gross(rev: {
 }
 
 function EmployeeProfilePageContent() {
+  const money = useMoney();
   const { data, isLoading, isError, error, refetch } = useEmployeeProfile();
   const { data: meData } = useMe();
 
@@ -164,6 +165,14 @@ function EmployeeProfilePageContent() {
               value={formatWorkingDays(workConfig?.working_days ?? employee.working_days, "Policy default")}
             />
             <InfoRow
+              icon={CalendarDays}
+              label="Weekend"
+              value={formatWorkingDays(
+                workConfig?.weekend_days ?? employee.weekend_days,
+                "Not configured",
+              )}
+            />
+            <InfoRow
               icon={MapPin}
               label="Work location"
               value={employee.work_location ?? "—"}
@@ -181,7 +190,21 @@ function EmployeeProfilePageContent() {
             <InfoRow
               icon={CalendarDays}
               label="Last login"
-              value={formatDateTime(employee.user_last_login_at)}
+              value={
+                employee.user_last_login_at
+                  ? formatDateTime(employee.user_last_login_at)
+                  : "Never logged in"
+              }
+            />
+            <InfoRow
+              icon={CalendarDays}
+              label="Created At"
+              value={formatDateTime(employee.created_at)}
+            />
+            <InfoRow
+              icon={CalendarDays}
+              label="Updated At"
+              value={formatDateTime(employee.updated_at)}
             />
             <InfoRow
               icon={Briefcase}
@@ -271,7 +294,7 @@ function EmployeeProfilePageContent() {
               <div className="rounded-xl bg-ink px-4 py-3 text-white">
                 <p className="text-[10px] tracking-wide text-white/60 uppercase">Gross monthly</p>
                 <p className="mt-1 text-2xl font-semibold tabular-nums">
-                  {formatMoney(gross(current), current.currency)}
+                  {money(gross(current), current.currency)}
                 </p>
                 <p className="mt-1 text-[11px] text-white/60">
                   {humanize(current.change_type)} · {current.designation ?? employee.designation ?? "—"}
@@ -357,7 +380,7 @@ function EmployeeProfilePageContent() {
                         ) : null}
                       </td>
                       <td className={`${tableCellClass()} text-xs font-medium text-ink tabular-nums whitespace-nowrap`}>
-                        {formatMoney(gross(rev), rev.currency)}
+                        {money(gross(rev), rev.currency)}
                       </td>
                       <td className={`${tableCellClass()} max-w-[260px] text-xs text-muted`}>
                         {rev.reason || "—"}
@@ -440,10 +463,11 @@ function PayRow({
   value: string | number;
   currency: string;
 }) {
+  const money = useMoney();
   return (
     <div className="flex items-center justify-between rounded-lg bg-nav/50 px-3 py-2">
       <span className="text-muted">{label}</span>
-      <span className="font-medium text-ink tabular-nums">{formatMoney(value, currency)}</span>
+      <span className="font-medium text-ink tabular-nums">{money(value, currency)}</span>
     </div>
   );
 }

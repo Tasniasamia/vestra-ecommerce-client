@@ -197,7 +197,8 @@ function DepartmentsContent() {
                   <th className="px-4 py-2.5">Description</th>
                   <th className="px-4 py-2.5">Employees</th>
                   <th className="px-4 py-2.5">Status</th>
-                  <th className="px-4 py-2.5">Updated</th>
+                  <th className="px-4 py-2.5">Created At</th>
+                  <th className="px-4 py-2.5">Updated At</th>
                   <th className="px-4 py-2.5 text-right">Actions</th>
                 </tr>
               </thead>
@@ -218,6 +219,9 @@ function DepartmentsContent() {
                       <Badge tone={dept.is_active ? "success" : "neutral"}>
                         {dept.is_active ? "Active" : "Inactive"}
                       </Badge>
+                    </td>
+                    <td className="px-4 py-3 text-xs text-muted whitespace-nowrap">
+                      {formatDateTime(dept.created_at)}
                     </td>
                     <td className="px-4 py-3 text-xs text-muted whitespace-nowrap">
                       {formatDateTime(dept.updated_at)}

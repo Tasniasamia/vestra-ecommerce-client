@@ -1,5 +1,6 @@
 "use client";
 
+import { useMoney } from "@/hooks/use-money";
 import type {
   EmployeePayslip,
   PayrollCalculationBreakdown,
@@ -8,7 +9,6 @@ import type {
 import {
   formatDays,
   formatExactDuration,
-  formatMoney,
   formatTime,
   formatWorkingDays,
   humanize,
@@ -55,6 +55,7 @@ export function PayrollBreakdown({
   breakdown?: PayrollCalculationBreakdown | null;
   showPaySummary?: boolean;
 }) {
+  const money = useMoney();
   const data = breakdown ?? item.calculation_breakdown ?? null;
   const late = data?.lateDeduction;
   const schedule = data?.workSchedule;
@@ -158,7 +159,7 @@ export function PayrollBreakdown({
             </p>
           </div>
           <p className="text-sm font-semibold text-amber-900 tabular-nums">
-            {formatMoney(item.late_deduction, currency)}
+            {money(item.late_deduction, currency)}
           </p>
         </div>
         <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-[11px] sm:grid-cols-4">
@@ -169,7 +170,7 @@ export function PayrollBreakdown({
             <dd className="mt-0.5 font-medium text-ink">
               {method === "flat_per_occurrence"
                 ? late?.chargeableLateOccurrences ?? item.late_count
-                : formatMoney(late?.monthlyGross ?? item.gross_salary, currency)}
+                : money(late?.monthlyGross ?? item.gross_salary, currency)}
             </dd>
           </div>
           <div>
@@ -227,21 +228,21 @@ export function PayrollBreakdown({
               <td className="px-3 py-2 font-medium text-ink">Unpaid leave</td>
               <td className="px-3 py-2 text-muted">
                 {formatDays(item.unpaid_leave_days)} day(s) ×{" "}
-                {formatMoney(dailyRate, currency)}
+                {money(dailyRate, currency)}
                 {unpaidLeaveMultiplier !== 1 ? ` × ${unpaidLeaveMultiplier}` : ""}
               </td>
               <td className="px-3 py-2 text-right font-medium text-ink tabular-nums">
-                {formatMoney(item.unpaid_leave_deduction, currency)}
+                {money(item.unpaid_leave_deduction, currency)}
               </td>
             </tr>
             <tr>
               <td className="px-3 py-2 font-medium text-ink">Absence</td>
               <td className="px-3 py-2 text-muted">
-                {formatDays(item.absent_days)} day(s) × {formatMoney(dailyRate, currency)}
+                {formatDays(item.absent_days)} day(s) × {money(dailyRate, currency)}
                 {absenceMultiplier !== 1 ? ` × ${absenceMultiplier}` : ""}
               </td>
               <td className="px-3 py-2 text-right font-medium text-ink tabular-nums">
-                {formatMoney(item.absence_deduction, currency)}
+                {money(item.absence_deduction, currency)}
               </td>
             </tr>
             <tr>
@@ -250,7 +251,7 @@ export function PayrollBreakdown({
                 {formatDays(item.half_days)} half day(s)
               </td>
               <td className="px-3 py-2 text-right font-medium text-ink tabular-nums">
-                {formatMoney(item.half_day_deduction, currency)}
+                {money(item.half_day_deduction, currency)}
               </td>
             </tr>
             <tr>
@@ -259,17 +260,17 @@ export function PayrollBreakdown({
                 Total {item.total_early_minutes} min early departure
               </td>
               <td className="px-3 py-2 text-right font-medium text-ink tabular-nums">
-                {formatMoney(item.early_leave_deduction, currency)}
+                {money(item.early_leave_deduction, currency)}
               </td>
             </tr>
             {Number(item.unpaid_holiday_deduction) > 0 ? (
               <tr>
                 <td className="px-3 py-2 font-medium text-ink">Unpaid holidays</td>
                 <td className="px-3 py-2 text-muted">
-                  {formatMoney(dailyRate, currency)} per unpaid holiday
+                  {money(dailyRate, currency)} per unpaid holiday
                 </td>
                 <td className="px-3 py-2 text-right font-medium text-ink tabular-nums">
-                  {formatMoney(item.unpaid_holiday_deduction, currency)}
+                  {money(item.unpaid_holiday_deduction, currency)}
                 </td>
               </tr>
             ) : null}
@@ -278,7 +279,7 @@ export function PayrollBreakdown({
                 Total deductions
               </td>
               <td className="px-3 py-2 text-right font-semibold text-ink tabular-nums">
-                {formatMoney(item.total_deductions, currency)}
+                {money(item.total_deductions, currency)}
               </td>
             </tr>
           </tbody>
@@ -290,27 +291,27 @@ export function PayrollBreakdown({
           <div className="rounded-lg bg-nav/50 px-3 py-2">
             <p className="text-[10px] tracking-wide text-muted uppercase">Gross</p>
             <p className="mt-0.5 font-medium text-ink tabular-nums">
-              {formatMoney(item.gross_salary, currency)}
+              {money(item.gross_salary, currency)}
             </p>
           </div>
           <div className="rounded-lg bg-nav/50 px-3 py-2">
             <p className="text-[10px] tracking-wide text-muted uppercase">Overtime</p>
             <p className="mt-0.5 font-medium text-ink tabular-nums">
-              {formatMoney(item.overtime_pay, currency)}
+              {money(item.overtime_pay, currency)}
               <span className="ml-1 text-[10px] text-muted">({item.overtime_minutes}m)</span>
             </p>
           </div>
           <div className="rounded-lg bg-nav/50 px-3 py-2">
             <p className="text-[10px] tracking-wide text-muted uppercase">Adjustments</p>
             <p className="mt-0.5 font-medium text-ink tabular-nums">
-              +{formatMoney(item.adjustments_addition, currency)} / −
-              {formatMoney(item.adjustments_deduction, currency)}
+              +{money(item.adjustments_addition, currency)} / −
+              {money(item.adjustments_deduction, currency)}
             </p>
           </div>
           <div className="rounded-lg bg-emerald-50 px-3 py-2">
             <p className="text-[10px] tracking-wide text-emerald-700 uppercase">Net pay</p>
             <p className="mt-0.5 font-semibold text-emerald-800 tabular-nums">
-              {formatMoney(item.net_pay, currency)}
+              {money(item.net_pay, currency)}
             </p>
           </div>
         </div>

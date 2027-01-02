@@ -23,9 +23,9 @@ import { usePreferences } from "@/components/providers/PreferencesProvider";
 import { useMe } from "@/hooks/api/use-auth";
 import { useMyOrders } from "@/hooks/api/use-orders";
 import { useBag } from "@/lib/bag";
+import { formatDate, formatDateTime } from "@/lib/hrm-format";
 import {
   effectivePaymentStatus,
-  formatDate,
   normalizeOrderStatus,
   paymentMethodLabel,
 } from "@/lib/payments";
@@ -124,22 +124,9 @@ function UserDashboardContent() {
     (profileFields.filter(Boolean).length / profileFields.length) * 100,
   );
 
-  const memberSince = user?.created_at
-    ? new Date(user.created_at).toLocaleDateString("en-US", {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-      })
-    : "—";
+  const memberSince = formatDate(user?.created_at);
 
-  const lastLogin = user?.last_login_at
-    ? new Date(user.last_login_at).toLocaleString("en-US", {
-        month: "short",
-        day: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-      })
-    : "Just now";
+  const lastLogin = user?.last_login_at ? formatDateTime(user.last_login_at) : "Never logged in";
 
   const formattedAddress = [
     user?.address,

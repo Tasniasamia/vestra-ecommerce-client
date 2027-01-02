@@ -144,7 +144,7 @@ export function statusTone(status?: string | null): BadgeTone {
     case "approved":
     case "paid":
     case "present":
-    case "assigned":
+    case "worked":
     case "completed":
       return "success";
     case "pending":
@@ -156,6 +156,7 @@ export function statusTone(status?: string | null): BadgeTone {
     case "late":
     case "early_leave":
     case "late_and_early":
+    case "attempt":
     case "on_hold":
       return "warning";
     case "rejected":
@@ -167,9 +168,38 @@ export function statusTone(status?: string | null): BadgeTone {
       return "danger";
     case "half_day":
     case "swapped":
+    case "assigned":
       return "info";
     default:
       return "neutral";
+  }
+}
+
+/** Human labels for recorded schedule outcomes (no generic "Scheduled" status). */
+export function scheduleStatusLabel(
+  status?: string | null,
+  isExchange = false,
+): string {
+  switch ((status ?? "").toLowerCase()) {
+    case "worked":
+      return "Worked";
+    case "attempt":
+      return "Attempt";
+    case "absent":
+      return "Absent";
+    case "completed":
+      return "Completed";
+    case "cancelled":
+      return "Cancelled";
+    case "swapped":
+      return "Swapped";
+    case "assigned":
+      return isExchange ? "Confirmed exchange" : "Legacy assignment";
+    default: {
+      const raw = String(status ?? "").trim();
+      if (!raw) return "—";
+      return raw.charAt(0).toUpperCase() + raw.slice(1).replace(/_/g, " ");
+    }
   }
 }
 

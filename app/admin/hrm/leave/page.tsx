@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import {
   CalendarCheck,
   CalendarOff,
@@ -23,6 +23,7 @@ import {
   useDeleteHoliday,
   useDeleteSpecialWorkingDay,
   useHrmEmployeeDirectory,
+  useHrmDepartments,
   useHrmHolidays,
   useHrmLeaveBalances,
   useHrmLeaveRequests,
@@ -84,10 +85,23 @@ function LeaveContent() {
   /* ------------------------------ Requests ------------------------------ */
   const [reqPage, setReqPage] = useState(1);
   const [reqLimit, setReqLimit] = useState(10);
+  const { data: deptData } = useHrmDepartments();
+  const departments = deptData?.departments ?? [];
   const [reqStatus, setReqStatus] = useState<HrmLeaveStatus | "">("");
   const [reqEmployee, setReqEmployee] = useState("");
+  const [reqDepartment, setReqDepartment] = useState("");
+  const [reqSearchInput, setReqSearchInput] = useState("");
+  const [reqSearch, setReqSearch] = useState("");
   const [reqFrom, setReqFrom] = useState("");
   const [reqTo, setReqTo] = useState("");
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setReqSearch(reqSearchInput.trim());
+      setReqPage(1);
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [reqSearchInput]);
 
   const reqFilters = useMemo(
     () => ({
@@ -95,10 +109,21 @@ function LeaveContent() {
       limit: reqLimit,
       ...(reqStatus ? { status: reqStatus } : {}),
       ...(reqEmployee ? { employee_id: reqEmployee } : {}),
+      ...(reqDepartment ? { department: reqDepartment } : {}),
+      ...(reqSearch ? { search: reqSearch } : {}),
       ...(reqFrom ? { from: reqFrom } : {}),
       ...(reqTo ? { to: reqTo } : {}),
     }),
-    [reqPage, reqLimit, reqStatus, reqEmployee, reqFrom, reqTo],
+    [
+      reqPage,
+      reqLimit,
+      reqStatus,
+      reqEmployee,
+      reqDepartment,
+      reqSearch,
+      reqFrom,
+      reqTo,
+    ],
   );
   const {
     data: reqData,
@@ -631,6 +656,15 @@ function LeaveContent() {
                 ))}
               </select>
             </Field>
+            <Field label="Search" hint="Employee name, code, email, leave type or reason">
+              <input
+                type="search"
+                value={reqSearchInput}
+                onChange={(e) => setReqSearchInput(e.target.value)}
+                placeholder="Search leave requests..."
+                className={inputClass}
+              />
+            </Field>
             <Field label="Employee">
               <select
                 value={reqEmployee}
@@ -644,6 +678,23 @@ function LeaveContent() {
                 {employees.map((e) => (
                   <option key={e.id} value={e.id}>
                     {e.full_name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Department">
+              <select
+                value={reqDepartment}
+                onChange={(e) => {
+                  setReqDepartment(e.target.value);
+                  setReqPage(1);
+                }}
+                className={selectClass}
+              >
+                <option value="">All departments</option>
+                {departments.map((d) => (
+                  <option key={d.id} value={d.name}>
+                    {d.name}
                   </option>
                 ))}
               </select>
@@ -676,6 +727,9 @@ function LeaveContent() {
                 onClick={() => {
                   setReqStatus("");
                   setReqEmployee("");
+                  setReqDepartment("");
+                  setReqSearchInput("");
+                  setReqSearch("");
                   setReqFrom("");
                   setReqTo("");
                   setReqPage(1);
@@ -727,7 +781,10 @@ function LeaveContent() {
                     <tr key={r.id} className="hover:bg-nav/40">
                       <td className="px-4 py-3">
                         <p className="text-xs font-medium text-ink">{r.employee_name}</p>
-                        <p className="text-[11px] text-muted">{r.employee_code ?? "—"}</p>
+                        <p className="text-[11px] text-muted">
+                          {r.employee_code ?? "—"}
+                          {r.employee_department ? ` · ${r.employee_department}` : ""}
+                        </p>
                       </td>
                       <td className="px-4 py-3">
                         <p className="text-xs font-medium text-ink">{r.leave_type_name}</p>

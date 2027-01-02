@@ -1,5 +1,6 @@
 "use client";
 
+import { useMoney } from "@/hooks/use-money";
 import { Suspense } from "react";
 
 import Link from "next/link";
@@ -35,7 +36,6 @@ import {
   formatDateTime,
   formatDuration,
   formatExactDuration,
-  formatMoney,
   formatSecondsDuration,
   formatTime,
   formatWorkingDays,
@@ -55,6 +55,7 @@ import {
 } from "@/components/hrm/ui";
 
 function EmployeeDashboardPageContent() {
+  const money = useMoney();
   const { data, isLoading, isError, error, refetch } = useEmployeeDashboard();
   const { data: meData } = useMe();
   const clockIn = useClockIn();
@@ -146,7 +147,7 @@ function EmployeeDashboardPageContent() {
         />
         <StatCard
           label="This month's attendance"
-          value={monthly ? `${monthly.present_days + monthly.late_days} / ${monthly.total_records}` : "—"}
+          value={monthly ? ` ${monthly.total_records}` : "—"}
           sub={
             monthly
               ? `${monthly.late_days} late · ${monthly.absent_days} absent · ${formatDuration(
@@ -172,7 +173,7 @@ function EmployeeDashboardPageContent() {
           label="Current salary"
           value={
             data.current_salary
-              ? formatMoney(
+              ? money(
                   Number(data.current_salary.basic_salary) +
                     Number(data.current_salary.house_rent_allowance) +
                     Number(data.current_salary.medical_allowance) +
@@ -210,7 +211,11 @@ function EmployeeDashboardPageContent() {
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-medium text-ink">{todaySchedule.shiftName}</span>
                     <Badge tone={todaySchedule.source === "weekly_pattern" ? "info" : "neutral"}>
-                      {todaySchedule.source === "weekly_pattern" ? "Weekly pattern" : "Roster"}
+                      {todaySchedule.source === "exchange"
+                        ? "Confirmed exchange"
+                        : todaySchedule.source === "weekly_pattern"
+                          ? "Recurring pattern"
+                          : "Roster"}
                     </Badge>
                   </div>
                   <p className="text-muted">
@@ -655,19 +660,19 @@ function EmployeeDashboardPageContent() {
                   <div>
                     <p className="text-muted">Gross</p>
                     <p className="mt-0.5 font-medium text-ink">
-                      {formatMoney(data.latest_payslip.gross_salary, data.latest_payslip.currency)}
+                      {money(data.latest_payslip.gross_salary, data.latest_payslip.currency)}
                     </p>
                   </div>
                   <div>
                     <p className="text-muted">Deductions</p>
                     <p className="mt-0.5 font-medium text-ink">
-                      {formatMoney(data.latest_payslip.total_deductions, data.latest_payslip.currency)}
+                      {money(data.latest_payslip.total_deductions, data.latest_payslip.currency)}
                     </p>
                   </div>
                   <div>
                     <p className="text-muted">Net pay</p>
                     <p className="mt-0.5 font-semibold text-emerald-700">
-                      {formatMoney(data.latest_payslip.net_pay, data.latest_payslip.currency)}
+                      {money(data.latest_payslip.net_pay, data.latest_payslip.currency)}
                     </p>
                   </div>
                 </div>
@@ -699,7 +704,7 @@ function EmployeeDashboardPageContent() {
                       <span className="text-muted">{formatDate(rev.effective_from)}</span>
                       <Badge tone="neutral">{humanize(rev.change_type)}</Badge>
                       <span className="font-medium text-ink tabular-nums">
-                        {formatMoney(
+                        {money(
                           Number(rev.basic_salary) +
                             Number(rev.house_rent_allowance) +
                             Number(rev.medical_allowance) +
@@ -719,8 +724,8 @@ function EmployeeDashboardPageContent() {
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <Card
-          title="Upcoming Schedule"
-          description="Your next scheduled shifts."
+          title="Upcoming Working Days"
+          description="Expected working days calculated from your recurring work pattern, holidays, approved leave and confirmed exchanges."
           actions={
             <Link
               href="/employee/schedule"
@@ -732,8 +737,8 @@ function EmployeeDashboardPageContent() {
         >
           {data.upcoming_schedules.length === 0 ? (
             <EmptyState
-              title="No upcoming shifts"
-              description="Shifts from your assigned work schedule or admin roster will appear here."
+              title="No upcoming working days"
+              description="Expected working days from your recurring pattern or confirmed exchanges will appear here; future schedule rows are not pre-generated."
               icon={CalendarDays}
             />
           ) : (
@@ -748,7 +753,13 @@ function EmployeeDashboardPageContent() {
                       {s.break_minutes !== undefined ? ` · break ${s.break_minutes}m` : ""}
                     </p>
                   </div>
-                  <Badge tone={statusTone(s.status)}>{humanize(s.status)}</Badge>
+                  <Badge tone={s.source === "exchange" ? "info" : "neutral"}>
+                    {s.source === "exchange"
+                      ? "Confirmed exchange"
+                      : s.source === "weekly_pattern"
+                        ? "Recurring pattern"
+                        : "Roster"}
+                  </Badge>
                 </li>
               ))}
             </ul>
@@ -972,13 +983,14 @@ function PayLine({
   currency: string;
   strong?: boolean;
 }) {
+  const money = useMoney();
   return (
     <div className={`rounded-lg px-3 py-2 ${strong ? "bg-ink text-white" : "bg-nav/50"}`}>
       <p className={`text-[10px] uppercase ${strong ? "text-white/70" : "text-muted"}`}>
         {label}
       </p>
       <p className={`mt-0.5 tabular-nums ${strong ? "font-semibold" : "font-medium text-ink"}`}>
-        {formatMoney(value, currency)}
+        {money(value, currency)}
       </p>
     </div>
   );

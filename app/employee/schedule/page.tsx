@@ -5,20 +5,22 @@ import {
   ArrowLeftRight,
   CalendarDays,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   RefreshCw,
   Send,
-  Users,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
   useCancelMyShiftExchange,
-  useColleagueSchedules,
-  useHrmDirectory,
   useMySchedules,
   useMyShiftExchanges,
   useRequestShiftExchange,
+  useShiftExchangeCalendar,
+  useShiftExchangeColleagueDetail,
+  useShiftExchangeColleagues,
 } from "@/hooks/api/use-hrm";
 import { useMe } from "@/hooks/api/use-auth";
 import { getApiErrorMessage } from "@/lib/api/client";
@@ -30,7 +32,7 @@ import {
   shiftDate,
   todayDhakaDate,
 } from "@/lib/hrm-format";
-import type { HrmShiftExchange } from "@/lib/api/types";
+import type { HrmShiftExchange, ShiftExchangeScheduleView } from "@/lib/api/types";
 import { Pagination } from "@/components/common/Pagination";
 import {
   Badge,
@@ -41,6 +43,7 @@ import {
   PageHeader,
   StatCard,
   inputClass,
+  scheduleStatusLabel,
   selectClass,
   statusTone,
   tableCellClass,
@@ -55,6 +58,51 @@ const STATUS_LABELS: Record<string, string> = {
   cancelled: "Cancelled",
   expired: "Expired",
 };
+
+const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+const REASON_LABELS: Record<string, string> = {
+  past: "Past",
+  today: "Today",
+  weekly_off: "Off",
+  holiday: "Holiday",
+  leave: "Leave",
+  existing_exchange: "Exchange",
+  no_schedule: "Unavailable",
+};
+
+function shiftMonth(month: string, delta: number): string {
+  const [year, mon] = month.split("-").map(Number);
+  const d = new Date(Date.UTC(year, mon - 1 + delta, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+function monthTitle(month: string): string {
+  const [year, mon] = month.split("-").map(Number);
+  return new Date(Date.UTC(year, mon - 1, 1)).toLocaleDateString("en-GB", {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+}
+
+function ShiftDetails({ schedule }: { schedule: ShiftExchangeScheduleView }) {
+  return (
+    <div className="rounded-xl border border-ink/8 bg-nav/40 p-3 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="font-medium text-ink">{schedule.shift_name}</p>
+        <Badge tone="info">{schedule.employment_type_label}</Badge>
+      </div>
+      <p className="mt-1.5 text-muted">
+        {formatTime(schedule.scheduled_start)} – {formatTime(schedule.scheduled_end)}
+        {schedule.crosses_midnight ? " (+1 day)" : ""} · Break {schedule.break_minutes} min
+      </p>
+      {schedule.source === "exchange" ? (
+        <p className="mt-1 text-[10px] font-medium text-emerald-700">Confirmed exchange shift</p>
+      ) : null}
+    </div>
+  );
+}
 
 function EmployeeSchedulePageContent() {
   const today = todayDhakaDate();
@@ -79,57 +127,81 @@ function EmployeeSchedulePageContent() {
     isFetching,
   } = useMySchedules(scheduleFilters);
 
-  // Persisted schedule records only (history + today + the due next record).
+  // Recorded schedule records only: completed past days and confirmed exchanges.
   const pagedSchedules = scheduleData?.schedules ?? [];
   const schedulePagination = scheduleData?.pagination;
   const workConfig = scheduleData?.work_config;
 
-  // Upcoming assigned records are queried separately so exchange options are not
-  // limited to whichever history page is currently displayed.
-  const upcomingFilters = useMemo(
-    () => ({ from: today, to: shiftDate(today, 60), page: 1, limit: 100 }),
-    [today],
-  );
-  const { data: upcomingData } = useMySchedules(upcomingFilters);
-  const scheduledForExchange = useMemo(
-    () =>
-      (upcomingData?.schedules ?? []).filter(
-        (s) => s.status === "assigned" && s.work_date >= today,
-      ),
-    [upcomingData, today],
-  );
-
   /* --------------------------- Shift exchange form ----------------------- */
-  const { data: dirData, isLoading: dirLoading } = useHrmDirectory();
-  const colleagues = useMemo(
-    () => (dirData?.employees ?? []).filter((e) => e.id !== myEmployeeId),
-    [dirData, myEmployeeId],
-  );
-
-  const [requesterScheduleId, setRequesterScheduleId] = useState("");
-  const [targetEmployeeId, setTargetEmployeeId] = useState("");
-  const [targetScheduleId, setTargetScheduleId] = useState("");
+  const [calendarMonth, setCalendarMonth] = useState(() => today.slice(0, 7));
+  const [selectedDate, setSelectedDate] = useState("");
+  const [selectedColleagueId, setSelectedColleagueId] = useState("");
   const [requesterNote, setRequesterNote] = useState("");
 
   const {
-    data: colleagueData,
-    isLoading: colleagueLoading,
-    isError: colleagueError,
-  } = useColleagueSchedules(targetEmployeeId || undefined);
+    data: calendarData,
+    isLoading: calendarLoading,
+    isError: calendarError,
+    error: calendarErrorObj,
+  } = useShiftExchangeCalendar(calendarMonth);
+
+  const calendarDays = useMemo(() => calendarData?.days ?? [], [calendarData]);
+  const firstWeekday = useMemo(() => {
+    const [year, mon] = calendarMonth.split("-").map(Number);
+    return new Date(Date.UTC(year, mon - 1, 1)).getUTCDay();
+  }, [calendarMonth]);
+  const selectedDay = useMemo(
+    () => calendarDays.find((day) => day.date === selectedDate) ?? null,
+    [calendarDays, selectedDate],
+  );
+
+  const {
+    data: colleaguesData,
+    isLoading: colleaguesLoading,
+    isError: colleaguesError,
+    error: colleaguesErrorObj,
+  } = useShiftExchangeColleagues(selectedDate || undefined);
+
+  const {
+    data: colleagueDetailData,
+    isLoading: colleagueDetailLoading,
+    isError: colleagueDetailError,
+    error: colleagueDetailErrorObj,
+  } = useShiftExchangeColleagueDetail(
+    selectedDate || undefined,
+    selectedColleagueId || undefined,
+  );
+
+  const availableColleagues = colleaguesData?.colleagues ?? [];
+  const requesterSchedule = colleaguesData?.requester_schedule ?? selectedDay?.schedule ?? null;
+  const selectedColleague =
+    availableColleagues.find((item) => item.employee_id === selectedColleagueId) ?? null;
+  const targetSchedule =
+    colleagueDetailData?.schedule ?? selectedColleague?.schedule ?? null;
 
   const requestExchange = useRequestShiftExchange();
   const cancelExchange = useCancelMyShiftExchange();
 
+  const handleMonthChange = (delta: number) => {
+    setCalendarMonth((prev) => shiftMonth(prev, delta));
+    setSelectedDate("");
+    setSelectedColleagueId("");
+  };
+
+  const selectDay = (date: string) => {
+    setSelectedDate(date);
+    setSelectedColleagueId("");
+  };
+
   const submitExchange = () => {
-    if (!requesterScheduleId || !targetEmployeeId || !targetScheduleId) {
-      toast.error("Select your shift, a colleague and their shift to exchange.");
+    if (!selectedDate || !selectedColleagueId) {
+      toast.error("Select a working date and an available colleague to exchange with.");
       return;
     }
     requestExchange.mutate(
       {
-        requester_schedule_id: requesterScheduleId,
-        target_schedule_id: targetScheduleId,
-        target_employee_id: targetEmployeeId,
+        work_date: selectedDate,
+        target_employee_id: selectedColleagueId,
         ...(requesterNote.trim() ? { requester_note: requesterNote.trim() } : {}),
       },
       {
@@ -137,9 +209,8 @@ function EmployeeSchedulePageContent() {
           toast.success(
             "Shift exchange request sent. Your colleague has been emailed a secure response link.",
           );
-          setRequesterScheduleId("");
-          setTargetEmployeeId("");
-          setTargetScheduleId("");
+          setSelectedDate("");
+          setSelectedColleagueId("");
           setRequesterNote("");
         },
         onError: (err) => toast.error(getApiErrorMessage(err)),
@@ -171,16 +242,12 @@ function EmployeeSchedulePageContent() {
     (r) => r.status === "pending_target" || r.status === "pending_approval",
   ).length;
   const approvedCount = exchanges.filter((r) => r.status === "approved").length;
-  const selectedMine = scheduledForExchange.find((s) => s.id === requesterScheduleId);
-  const selectedTarget = (colleagueData?.schedules ?? []).find(
-    (s) => s.id === targetScheduleId,
-  );
 
   return (
     <div className="space-y-5">
       <PageHeader
         title="My Schedule & Shift Exchange"
-        description="Review your assigned shifts and request a swap with a colleague. Exchanges require the colleague's acceptance and approver/admin approval before schedules are swapped."
+        description="Review recorded schedules from completed days and confirmed exchanges. Request a same-date shift exchange with a colleague whose shift overlaps yours; it becomes active only after colleague acceptance and approver approval."
         actions={
           <button
             type="button"
@@ -194,9 +261,9 @@ function EmployeeSchedulePageContent() {
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <StatCard
-          label="Upcoming shifts"
-          value={scheduledForExchange.length}
-          sub={`${formatDate(from)} – ${formatDate(to)}`}
+          label="Recorded schedules"
+          value={schedulePagination?.total ?? pagedSchedules.length}
+          sub="Completed days + confirmed exchanges"
           icon={CalendarDays}
         />
         <StatCard
@@ -225,87 +292,182 @@ function EmployeeSchedulePageContent() {
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-5">
         <Card
           title="Request a Shift Exchange"
-          description="Pick one of your upcoming shifts and a colleague's scheduled shift. They will receive a secure email link to accept or reject."
+          description="Pick a future working date, then choose an available colleague whose shift overlaps yours on that same date. They receive a secure email link to accept or reject."
           className="lg:col-span-2"
         >
           <div className="space-y-4">
-            <Field label="My shift" required>
-              <select
-                value={requesterScheduleId}
-                onChange={(e) => setRequesterScheduleId(e.target.value)}
-                className={selectClass}
-              >
-                <option value="">Select one of my scheduled shifts</option>
-                {scheduledForExchange.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {formatDate(s.work_date)} · {s.shift_name} ({formatTime(s.scheduled_start)} –{" "}
-                    {formatTime(s.scheduled_end)})
-                  </option>
-                ))}
-              </select>
-              {scheduledForExchange.length === 0 ? (
-                <span className="mt-1 block text-[11px] text-amber-700">
-                  No upcoming scheduled shifts available for exchange.
-                </span>
-              ) : null}
-            </Field>
+            <div>
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <p className="text-xs font-medium text-ink">
+                  Exchange date <span className="text-red-500">*</span>
+                </p>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => handleMonthChange(-1)}
+                    disabled={calendarMonth <= today.slice(0, 7)}
+                    aria-label="Previous month"
+                    className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md border border-ink/12 text-ink hover:bg-nav disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <ChevronLeft className="size-4" />
+                  </button>
+                  <span className="min-w-[110px] text-center text-xs font-medium text-ink">
+                    {monthTitle(calendarMonth)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleMonthChange(1)}
+                    disabled={calendarMonth >= shiftMonth(today.slice(0, 7), 12)}
+                    aria-label="Next month"
+                    className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md border border-ink/12 text-ink hover:bg-nav disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <ChevronRight className="size-4" />
+                  </button>
+                </div>
+              </div>
 
-            <Field label="Colleague" required>
+              {calendarError ? (
+                <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[11px] text-red-700">
+                  {getApiErrorMessage(calendarErrorObj, "Unable to load exchange calendar.")}
+                </p>
+              ) : (
+                <div className="rounded-xl border border-ink/8 p-2">
+                  <div className="mb-1 grid grid-cols-7 gap-1 text-center text-[10px] font-medium text-muted">
+                    {WEEKDAY_LABELS.map((label) => (
+                      <div key={label} className="py-1">
+                        {label}
+                      </div>
+                    ))}
+                  </div>
+                  {calendarLoading ? (
+                    <p className="py-10 text-center text-xs text-muted">Loading calendar...</p>
+                  ) : (
+                    <div className="grid grid-cols-7 gap-1">
+                      {Array.from({ length: firstWeekday }).map((_, index) => (
+                        <div key={`blank-${index}`} />
+                      ))}
+                      {calendarDays.map((day) => {
+                        const isSelected = selectedDate === day.date;
+                        const reasonLabel = day.reason ? REASON_LABELS[day.reason] ?? day.reason : "";
+                        const label = day.selectable
+                          ? `${formatDate(day.date)}${
+                              day.schedule
+                                ? ` · ${day.schedule.shift_name} (${formatTime(
+                                    day.schedule.scheduled_start,
+                                  )}–${formatTime(day.schedule.scheduled_end)})`
+                                : ""
+                            }`
+                          : `${formatDate(day.date)} · ${reasonLabel}`;
+                        return (
+                          <button
+                            key={day.date}
+                            type="button"
+                            disabled={!day.selectable}
+                            onClick={() => selectDay(day.date)}
+                            title={label}
+                            aria-label={label}
+                            aria-pressed={isSelected}
+                            className={`flex min-h-[46px] flex-col items-center justify-center rounded-lg border px-1 py-1 text-[11px] transition-colors ${
+                              isSelected
+                                ? "border-ink bg-ink font-semibold text-white"
+                                : day.selectable
+                                  ? "cursor-pointer border-ink/8 bg-white text-ink hover:border-ink/30 hover:bg-nav"
+                                  : "cursor-not-allowed border-transparent bg-nav/50 text-muted/60"
+                            }`}
+                          >
+                            <span>{Number(day.date.slice(8, 10))}</span>
+                            {!day.selectable ? (
+                              <span className="max-w-full truncate text-[8px] leading-tight">
+                                {reasonLabel}
+                              </span>
+                            ) : null}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+              <p className="mt-1.5 text-[11px] text-muted">
+                Today, past dates, weekly off days, holidays, approved leave days and dates with an
+                existing exchange request are disabled.
+              </p>
+            </div>
+
+            {selectedDate && requesterSchedule ? (
+              <div>
+                <p className="mb-1.5 text-[11px] font-medium text-muted">
+                  Your shift on {formatDate(selectedDate)}
+                </p>
+                <ShiftDetails schedule={requesterSchedule} />
+              </div>
+            ) : null}
+
+            <Field label="Available colleagues" required>
               <select
-                value={targetEmployeeId}
-                onChange={(e) => {
-                  setTargetEmployeeId(e.target.value);
-                  setTargetScheduleId("");
-                }}
+                value={selectedColleagueId}
+                onChange={(e) => setSelectedColleagueId(e.target.value)}
                 className={selectClass}
-                disabled={dirLoading}
+                disabled={!selectedDate || colleaguesLoading || availableColleagues.length === 0}
               >
                 <option value="">
-                  {dirLoading ? "Loading colleagues..." : "Select a colleague"}
+                  {!selectedDate
+                    ? "Select a working date first"
+                    : colleaguesLoading
+                      ? "Loading available colleagues..."
+                      : availableColleagues.length === 0
+                        ? "No available colleagues on this date"
+                        : "Select an available colleague"}
                 </option>
-                {colleagues.map((c) => (
-                  <option key={c.id} value={c.id}>
+                {availableColleagues.map((c) => (
+                  <option key={c.employee_id} value={c.employee_id}>
                     {c.full_name}
                     {c.employee_code ? ` (${c.employee_code})` : ""}
-                    {c.designation ? ` · ${c.designation}` : ""}
+                    {c.designation ? ` · ${c.designation}` : ""} — {c.schedule.shift_name} (
+                    {formatTime(c.schedule.scheduled_start)}–
+                    {formatTime(c.schedule.scheduled_end)})
                   </option>
                 ))}
               </select>
             </Field>
 
-            <Field label="Colleague's shift" required>
-              <select
-                value={targetScheduleId}
-                onChange={(e) => setTargetScheduleId(e.target.value)}
-                className={selectClass}
-                disabled={!targetEmployeeId || colleagueLoading}
-              >
-                <option value="">
-                  {!targetEmployeeId
-                    ? "Select a colleague first"
-                    : colleagueLoading
-                      ? "Loading shifts..."
-                      : "Select their scheduled shift"}
-                </option>
-                {(colleagueData?.schedules ?? []).map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {formatDate(s.work_date)} · {s.shift_name} (
-                    {formatTime(s.scheduled_start)} – {formatTime(s.scheduled_end)})
-                  </option>
-                ))}
-              </select>
-              {colleagueError ? (
-                <span className="mt-1 block text-[11px] text-red-600">
-                  Unable to load colleague shifts.
-                </span>
-              ) : null}
-              {targetEmployeeId && !colleagueLoading && !colleagueError &&
-              (colleagueData?.schedules ?? []).length === 0 ? (
-                <span className="mt-1 block text-[11px] text-amber-700">
-                  This colleague has no scheduled shifts in the next 30 days.
-                </span>
-              ) : null}
-            </Field>
+            {selectedDate && colleaguesError ? (
+              <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[11px] text-red-700">
+                {getApiErrorMessage(
+                  colleaguesErrorObj,
+                  "Unable to load available colleagues for this date.",
+                )}
+              </p>
+            ) : null}
+            {selectedDate && !colleaguesLoading && !colleaguesError && availableColleagues.length === 0 ? (
+              <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800">
+                No colleagues have a working shift that overlaps yours on{" "}
+                {formatDate(selectedDate)}.
+              </p>
+            ) : null}
+
+            {selectedColleagueId && selectedDate ? (
+              <div>
+                <p className="mb-1.5 text-[11px] font-medium text-muted">
+                  {colleagueDetailData?.employee.full_name ?? selectedColleague?.full_name ?? "Colleague"}
+                  &apos;s shift on {formatDate(selectedDate)}
+                </p>
+                {colleagueDetailLoading ? (
+                  <p className="rounded-xl border border-ink/8 bg-nav/40 p-3 text-[11px] text-muted">
+                    Loading colleague&apos;s shift...
+                  </p>
+                ) : colleagueDetailError ? (
+                  <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[11px] text-red-700">
+                    {getApiErrorMessage(
+                      colleagueDetailErrorObj,
+                      "Unable to load this colleague's shift for the selected date.",
+                    )}
+                  </p>
+                ) : targetSchedule ? (
+                  <ShiftDetails schedule={targetSchedule} />
+                ) : null}
+              </div>
+            ) : null}
 
             <Field label="Note to colleague (optional)">
               <textarea
@@ -318,26 +480,31 @@ function EmployeeSchedulePageContent() {
               />
             </Field>
 
-            {selectedMine && selectedTarget ? (
+            {selectedDate && requesterSchedule && targetSchedule && selectedColleagueId ? (
               <div className="rounded-xl border border-ink/8 bg-nav/40 p-3.5 text-xs">
                 <p className="mb-2 text-[10px] font-semibold tracking-wide text-muted uppercase">
-                  Exchange preview
+                  Same-date exchange preview
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge tone="neutral">
-                    You: {formatDate(selectedMine.work_date)} · {selectedMine.shift_name}
+                    You: {formatDate(selectedDate)} · {requesterSchedule.shift_name} (
+                    {formatTime(requesterSchedule.scheduled_start)}–
+                    {formatTime(requesterSchedule.scheduled_end)})
                   </Badge>
                   <ArrowLeftRight className="size-3.5 text-muted" />
                   <Badge tone="info">
-                    {selectedTarget.employee_name}: {formatDate(selectedTarget.work_date)} ·{" "}
-                    {selectedTarget.shift_name}
+                    {colleagueDetailData?.employee.full_name ?? selectedColleague?.full_name ?? "Colleague"}
+                    : {formatDate(selectedDate)} · {targetSchedule.shift_name} (
+                    {formatTime(targetSchedule.scheduled_start)}–
+                    {formatTime(targetSchedule.scheduled_end)})
                   </Badge>
                 </div>
                 <p className="mt-2 text-[11px] text-muted">
-                  If approved, you will work {selectedTarget.employee_name}&apos;s shift on{" "}
-                  {formatDate(selectedTarget.work_date)} and they will work yours on{" "}
-                  {formatDate(selectedMine.work_date)}. Late deductions are calculated against the
-                  actual swapped schedule.
+                  If accepted by your colleague and approved, you will work{" "}
+                  {targetSchedule.shift_name} ({formatTime(targetSchedule.scheduled_start)} –{" "}
+                  {formatTime(targetSchedule.scheduled_end)}) on {formatDate(selectedDate)} and they
+                  will work your {requesterSchedule.shift_name} ({formatTime(requesterSchedule.scheduled_start)}{" "}
+                  – {formatTime(requesterSchedule.scheduled_end)}) on the same date.
                 </p>
               </div>
             ) : null}
@@ -347,9 +514,11 @@ function EmployeeSchedulePageContent() {
               onClick={submitExchange}
               disabled={
                 requestExchange.isPending ||
-                !requesterScheduleId ||
-                !targetEmployeeId ||
-                !targetScheduleId
+                !selectedDate ||
+                !selectedColleagueId ||
+                !targetSchedule ||
+                colleagueDetailLoading ||
+                colleagueDetailError
               }
               className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-ink px-4 py-2.5 text-sm font-medium text-white hover:bg-ink/90 disabled:cursor-not-allowed disabled:opacity-50"
             >
@@ -360,10 +529,10 @@ function EmployeeSchedulePageContent() {
         </Card>
 
         <Card
-          title="My Schedule"
+          title="My Recorded Schedule"
           description={`${formatDate(scheduleData?.from ?? from)} – ${formatDate(
             scheduleData?.to ?? to,
-          )}`}
+          )} · Completed days are recorded by the daily job; confirmed exchanges appear for their exchanged date only.`}
           className="lg:col-span-3"
           actions={
             <div className="flex items-center gap-2">
@@ -453,8 +622,8 @@ function EmployeeSchedulePageContent() {
             <p className="py-12 text-center text-xs text-muted">Loading schedule...</p>
           ) : pagedSchedules.length === 0 ? (
             <EmptyState
-              title="No shifts scheduled"
-              description="No working days fall within the selected date range for your configured schedule."
+              title="No recorded schedules"
+              description="Completed workdays appear here after the daily schedule job runs at day end, and confirmed exchanges appear immediately for their exchanged date."
               icon={CalendarDays}
             />
           ) : (
@@ -471,35 +640,40 @@ function EmployeeSchedulePageContent() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {pagedSchedules.map((s) => (
-                    <tr key={s.id} className="hover:bg-nav/40">
-                      <td className={`${tableCellClass()} text-xs font-medium text-ink whitespace-nowrap`}>
-                        {formatDate(s.work_date)}
-                        {s.work_date === today ? (
-                          <span className="ml-1.5 text-[10px] text-emerald-700">Today</span>
-                        ) : null}
-                      </td>
-                      <td className={`${tableCellClass()} text-xs text-ink`}>{s.shift_name}</td>
-                      <td className={`${tableCellClass()} text-xs text-muted whitespace-nowrap`}>
-                        {formatTime(s.scheduled_start)}
-                      </td>
-                      <td className={`${tableCellClass()} text-xs text-muted whitespace-nowrap`}>
-                        {formatTime(s.scheduled_end)}
-                        {s.crosses_midnight ? (
-                          <span className="ml-1 text-[10px]">(+1 day)</span>
-                        ) : null}
-                      </td>
-                      <td className={`${tableCellClass()} text-xs text-muted whitespace-nowrap`}>
-                        {s.break_minutes} min
-                      </td>
-                      <td className={tableCellClass()}>
-                        <Badge tone={statusTone(s.status)}>{humanize(s.status)}</Badge>
-                        {s.source_schedule_id ? (
-                          <p className="mt-1 text-[10px] text-muted">Swapped shift</p>
-                        ) : null}
-                      </td>
-                    </tr>
-                  ))}
+                  {pagedSchedules.map((s) => {
+                    const breakMinutes = s.break_minutes ?? s.shift_break_minutes ?? 0;
+                    const crossesMidnight =
+                      s.crosses_midnight ?? s.shift_crosses_midnight ?? false;
+                    const isExchange = Boolean(s.shift_exchange_request_id);
+                    return (
+                      <tr key={s.id} className="hover:bg-nav/40">
+                        <td className={`${tableCellClass()} text-xs font-medium text-ink whitespace-nowrap`}>
+                          {formatDate(s.work_date)}
+                          {isExchange ? (
+                            <span className="ml-1.5 text-[10px] text-blue-700">Exchange</span>
+                          ) : null}
+                        </td>
+                        <td className={`${tableCellClass()} text-xs text-ink`}>{s.shift_name}</td>
+                        <td className={`${tableCellClass()} text-xs text-muted whitespace-nowrap`}>
+                          {formatTime(s.scheduled_start)}
+                        </td>
+                        <td className={`${tableCellClass()} text-xs text-muted whitespace-nowrap`}>
+                          {formatTime(s.scheduled_end)}
+                          {crossesMidnight ? (
+                            <span className="ml-1 text-[10px]">(+1 day)</span>
+                          ) : null}
+                        </td>
+                        <td className={`${tableCellClass()} text-xs text-muted whitespace-nowrap`}>
+                          {breakMinutes} min
+                        </td>
+                        <td className={tableCellClass()}>
+                          <Badge tone={statusTone(s.status)}>
+                            {scheduleStatusLabel(s.status, isExchange)}
+                          </Badge>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -521,14 +695,14 @@ function EmployeeSchedulePageContent() {
 
       <Card
         title="My Shift Exchange Requests"
-        description="Requests you created or that involve your shifts. Pending requests can be cancelled by the requester."
+        description="Same-date exchanges you created or that involve you. Pending requests can be cancelled by the requester; an approved exchange becomes active only for that date."
       >
         {exLoading ? (
           <p className="py-12 text-center text-xs text-muted">Loading exchange requests...</p>
         ) : exchanges.length === 0 ? (
           <EmptyState
             title="No shift exchange requests"
-            description="Use the form above to request a swap with a colleague."
+            description="Use the form above to request a same-date swap with an available colleague."
             icon={ArrowLeftRight}
           />
         ) : (
@@ -537,10 +711,9 @@ function EmployeeSchedulePageContent() {
               <thead className={tableHeadClass()}>
                 <tr>
                   <th className={tableCellClass()}>Created</th>
-                  <th className={tableCellClass()}>Requester</th>
-                  <th className={tableCellClass()}>Requester shift</th>
-                  <th className={tableCellClass()}>Colleague</th>
-                  <th className={tableCellClass()}>Colleague shift</th>
+                  <th className={tableCellClass()}>Exchange Date</th>
+                  <th className={tableCellClass()}>Requester Shift</th>
+                  <th className={tableCellClass()}>Colleague Shift</th>
                   <th className={tableCellClass()}>Status</th>
                   <th className={tableCellClass()}>Notes</th>
                   <th className={tableCellClass()}>Actions</th>
@@ -557,6 +730,9 @@ function EmployeeSchedulePageContent() {
                       <td className={`${tableCellClass()} text-xs text-muted whitespace-nowrap`}>
                         {formatDate(req.created_at)}
                       </td>
+                      <td className={`${tableCellClass()} text-xs font-medium text-ink whitespace-nowrap`}>
+                        {formatDate(req.work_date || req.requester_work_date)}
+                      </td>
                       <td className={tableCellClass()}>
                         <p className="text-xs font-medium text-ink">
                           {req.requester_name}
@@ -565,12 +741,14 @@ function EmployeeSchedulePageContent() {
                           ) : null}
                         </p>
                         <p className="text-[11px] text-muted">
-                          {formatDate(req.requester_work_date)} · {req.requester_shift_name}
+                          {req.requester_shift_name} · {formatTime(req.requester_scheduled_start)}–
+                          {formatTime(req.requester_scheduled_end)}
+                          {req.requester_crosses_midnight ? " (+1d)" : ""}
                         </p>
-                      </td>
-                      <td className={`${tableCellClass()} text-xs text-muted`}>
-                        {formatDate(req.requester_work_date)}
-                        <p className="text-[11px]">{req.requester_shift_name}</p>
+                        <p className="text-[10px] text-muted">
+                          {req.requester_employment_type.replace(/_/g, " ")} · break{" "}
+                          {req.requester_break_minutes ?? 0}m
+                        </p>
                       </td>
                       <td className={tableCellClass()}>
                         <p className="text-xs font-medium text-ink">
@@ -579,11 +757,16 @@ function EmployeeSchedulePageContent() {
                             <span className="ml-1.5 text-[10px] text-muted">(You)</span>
                           ) : null}
                         </p>
-                        <p className="text-[11px] text-muted">{req.target_email}</p>
-                      </td>
-                      <td className={`${tableCellClass()} text-xs text-muted`}>
-                        {formatDate(req.target_work_date)}
-                        <p className="text-[11px]">{req.target_shift_name}</p>
+                        <p className="text-[11px] text-muted">
+                          {req.target_shift_name} · {formatTime(req.target_scheduled_start)}–
+                          {formatTime(req.target_scheduled_end)}
+                          {req.target_crosses_midnight ? " (+1d)" : ""}
+                        </p>
+                        <p className="text-[10px] text-muted">
+                          {req.target_employment_type.replace(/_/g, " ")} · break{" "}
+                          {req.target_break_minutes ?? 0}m
+                        </p>
+                        <p className="text-[10px] text-muted">{req.target_email}</p>
                       </td>
                       <td className={tableCellClass()}>
                         <Badge tone={statusTone(req.status)}>
@@ -643,40 +826,6 @@ function EmployeeSchedulePageContent() {
             itemLabel="requests"
           />
         ) : null}
-      </Card>
-
-      <Card
-        title="Colleague Directory"
-        description="Active colleagues you can request a shift exchange with."
-        actions={
-          <span className="inline-flex items-center gap-1 text-[11px] text-muted">
-            <Users className="size-3.5" /> {colleagues.length} colleagues
-          </span>
-        }
-      >
-        {dirLoading ? (
-          <p className="py-6 text-center text-xs text-muted">Loading directory...</p>
-        ) : colleagues.length === 0 ? (
-          <p className="text-xs text-muted">No other active employees found.</p>
-        ) : (
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-            {colleagues.map((c) => (
-              <div
-                key={c.id}
-                className="flex items-center justify-between gap-3 rounded-lg border border-ink/8 px-3 py-2.5 text-xs"
-              >
-                <div className="min-w-0">
-                  <p className="truncate font-medium text-ink">{c.full_name}</p>
-                  <p className="truncate text-[11px] text-muted">
-                    {c.designation ?? "—"}
-                    {c.department ? ` · ${c.department}` : ""}
-                  </p>
-                </div>
-                <Badge tone="neutral">{c.employee_code ?? "—"}</Badge>
-              </div>
-            ))}
-          </div>
-        )}
       </Card>
     </div>
   );

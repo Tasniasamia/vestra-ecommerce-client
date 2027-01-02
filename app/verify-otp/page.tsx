@@ -12,7 +12,7 @@ import {
   getAuthInputClass,
 } from "@/components/auth/AuthShell";
 import { useResendOtp, useVerifyOtp } from "@/hooks/api/use-auth";
-import { clearOtpFlowCookie, grantResetFlowCookie } from "@/lib/api/auth-cookies";
+import { clearOtpFlowCookie, getRoleHomePath, grantResetFlowCookie } from "@/lib/api/auth-cookies";
 import { getApiErrorMessage, getApiErrorResponse } from "@/lib/api/client";
 import type { OtpReason } from "@/lib/api/types";
 import {
@@ -83,7 +83,7 @@ function VerifyOtpForm() {
         reason,
       },
       {
-        onSuccess: () => {
+        onSuccess: (res) => {
           clearOtpFlowCookie();
           if (reason === "reset_password") {
             toast.success("OTP verified. Set your new password.");
@@ -93,6 +93,10 @@ function VerifyOtpForm() {
               otp: result.data.otp,
             });
             router.push(`/reset-password?${params.toString()}`);
+          } else if (res.data.accessToken && res.data.user) {
+            // First login via verification: session is already active.
+            toast.success(`Welcome, ${res.data.user.full_name}!`);
+            router.push(getRoleHomePath(res.data.user.role));
           } else {
             const params = new URLSearchParams({
               verified: "1",

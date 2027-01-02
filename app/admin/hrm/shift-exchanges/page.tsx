@@ -19,7 +19,7 @@ import {
 } from "@/hooks/api/use-hrm";
 import { useHrmCan } from "@/hooks/use-hrm-can";
 import { getApiErrorMessage } from "@/lib/api/client";
-import { formatDate, formatDateTime, humanize } from "@/lib/hrm-format";
+import { formatDate, formatDateTime, formatTime, humanize } from "@/lib/hrm-format";
 import type { HrmShiftExchange } from "@/lib/api/types";
 import { PermissionGate } from "@/components/hrm/PermissionGate";
 import { Pagination } from "@/components/common/Pagination";
@@ -92,7 +92,7 @@ function ShiftExchangesContent() {
         onSuccess: () => {
           toast.success(
             decisionTarget.decision === "approve"
-              ? "Shift exchange approved and schedules swapped."
+              ? "Shift exchange approved. Confirmed assignments were recorded for the exchanged date."
               : "Shift exchange rejected.",
           );
           setDecisionTarget(null);
@@ -121,7 +121,7 @@ function ShiftExchangesContent() {
     <div className="space-y-6">
       <PageHeader
         title="Shift Exchanges"
-        description="Employees request swaps with colleagues via secure expiring email links; after the colleague accepts, an authorized approver or admin decides before the two scheduled shifts are exchanged. History is preserved."
+        description="Employees request same-date mutual shift exchanges with an available colleague whose shift overlaps theirs. After the colleague accepts via secure email link, an approver or admin decides. Approval records only that exchanged date's assignments; the daily day-end job evaluates Worked / Attempt / Absent."
       />
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -227,7 +227,7 @@ function ShiftExchangesContent() {
                 <tr>
                   <th className="px-4 py-2.5">Requester</th>
                   <th className="px-4 py-2.5">Target Colleague</th>
-                  <th className="px-4 py-2.5">Requested Swap</th>
+                  <th className="px-4 py-2.5">Exchange Date &amp; Timeline</th>
                   <th className="px-4 py-2.5">Status</th>
                   <th className="px-4 py-2.5">Notes</th>
                   <th className="px-4 py-2.5 text-right">Actions</th>
@@ -240,7 +240,13 @@ function ShiftExchangesContent() {
                       <p className="text-xs font-medium text-ink">{r.requester_name}</p>
                       <p className="text-[11px] text-muted">{r.requester_code ?? "—"}</p>
                       <p className="mt-1 text-[11px] text-muted whitespace-nowrap">
-                        {formatDate(r.requester_work_date)} · {r.requester_shift_name}
+                        {r.requester_shift_name} · {formatTime(r.requester_scheduled_start)}–
+                        {formatTime(r.requester_scheduled_end)}
+                        {r.requester_crosses_midnight ? " (+1d)" : ""}
+                      </p>
+                      <p className="text-[10px] text-muted">
+                        {r.requester_employment_type.replace(/_/g, " ")} · break{" "}
+                        {r.requester_break_minutes ?? 0}m
                       </p>
                     </td>
                     <td className="px-4 py-3">
@@ -248,11 +254,24 @@ function ShiftExchangesContent() {
                       <p className="text-[11px] text-muted">{r.target_code ?? "—"}</p>
                       <p className="text-[11px] text-muted">{r.target_email}</p>
                       <p className="mt-1 text-[11px] text-muted whitespace-nowrap">
-                        {formatDate(r.target_work_date)} · {r.target_shift_name}
+                        {r.target_shift_name} · {formatTime(r.target_scheduled_start)}–
+                        {formatTime(r.target_scheduled_end)}
+                        {r.target_crosses_midnight ? " (+1d)" : ""}
+                      </p>
+                      <p className="text-[10px] text-muted">
+                        {r.target_employment_type.replace(/_/g, " ")} · break{" "}
+                        {r.target_break_minutes ?? 0}m
                       </p>
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex flex-col gap-1 text-[11px] text-muted">
+                        <span className="font-medium text-[11px] text-ink">
+                          {formatDate(r.work_date || r.requester_work_date)}
+                        </span>
+                        <span className="text-[10px]">
+                          If approved, {r.requester_name} works {r.target_shift_name} and{" "}
+                          {r.target_name} works {r.requester_shift_name} on this date.
+                        </span>
                         <span className="inline-flex items-center gap-1">
                           <CalendarDays className="size-3" />
                           Requested {formatDateTime(r.created_at)}
@@ -365,7 +384,7 @@ function ShiftExchangesContent() {
         title={decisionTarget?.decision === "approve" ? "Approve Shift Exchange" : "Reject Shift Exchange"}
         description={
           decisionTarget
-            ? `${decisionTarget.request.requester_name} (${formatDate(decisionTarget.request.requester_work_date)} · ${decisionTarget.request.requester_shift_name}) ↔ ${decisionTarget.request.target_name} (${formatDate(decisionTarget.request.target_work_date)} · ${decisionTarget.request.target_shift_name})`
+            ? `${decisionTarget.request.requester_name} (${decisionTarget.request.requester_shift_name} ${formatTime(decisionTarget.request.requester_scheduled_start)}–${formatTime(decisionTarget.request.requester_scheduled_end)}) ↔ ${decisionTarget.request.target_name} (${decisionTarget.request.target_shift_name} ${formatTime(decisionTarget.request.target_scheduled_start)}–${formatTime(decisionTarget.request.target_scheduled_end)}) on ${formatDate(decisionTarget.request.work_date || decisionTarget.request.requester_work_date)}`
             : undefined
         }
         footer={
@@ -390,7 +409,7 @@ function ShiftExchangesContent() {
               {decideMutation.isPending
                 ? "Processing..."
                 : decisionTarget?.decision === "approve"
-                  ? "Approve & Swap"
+                  ? "Approve Exchange"
                   : "Reject Exchange"}
             </button>
           </>
@@ -400,13 +419,16 @@ function ShiftExchangesContent() {
           <div className="rounded-lg bg-nav/60 px-4 py-3 text-xs text-muted">
             {decisionTarget?.decision === "approve" ? (
               <>
-                Approving swaps both employees' shifts into new scheduled records referencing the
-                original schedules. Historical records are preserved as <strong>swapped</strong>, and
-                attendance for those dates is evaluated against the new shift timings.
+                Approving records confirmed exchange assignments for this date only: the requester
+                works the colleague&apos;s shift and the colleague works the requester&apos;s shift.
+                Existing legacy assignments for the date are preserved as <strong>swapped</strong>,
+                and attendance is matched against the exchanged assignment. The final{" "}
+                <strong>Worked</strong> / <strong>Attempt</strong> / <strong>Absent</strong> status is
+                recorded after the day ends.
               </>
             ) : (
               <>
-                Rejecting closes the request without changing either employee's schedule. Both
+                Rejecting closes the request without changing either employee&apos;s schedule. Both
                 employees are notified by in-app notification and email.
               </>
             )}

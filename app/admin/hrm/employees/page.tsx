@@ -1,5 +1,6 @@
 "use client";
 
+import { useMoney } from "@/hooks/use-money";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Building2, Eye, Plus, Search, Trash2, UserCog, Users, Wand2 } from "lucide-react";
@@ -16,7 +17,6 @@ import { useHrmCan } from "@/hooks/use-hrm-can";
 import { getApiErrorMessage } from "@/lib/api/client";
 import {
   formatDate,
-  formatMoney,
   formatWorkingDays,
   humanize,
   todayDhakaDate,
@@ -46,6 +46,7 @@ import {
   statusTone,
 } from "@/components/hrm/ui";
 import { Pagination } from "@/components/common/Pagination";
+import { CurrencySelect } from "@/components/hrm/CurrencySelect";
 
 interface EmployeeFormState {
   mode: "new" | "existing";
@@ -102,6 +103,7 @@ const EMPLOYMENT_TYPES: HrmEmploymentType[] = ["full_time", "part_time"];
 const EMPLOYEE_STATUSES: HrmEmployeeStatus[] = ["active", "on_leave", "terminated"];
 
 function EmployeesContent() {
+  const money = useMoney();
   const canCreate = useHrmCan("hrm_employees", "create");
   const canDelete = useHrmCan("hrm_employees", "delete");
 
@@ -456,7 +458,7 @@ function EmployeesContent() {
                       ) : null}
                     </td>
                     <td className="px-4 py-3 text-xs text-ink tabular-nums">
-                      {formatMoney(emp.salary, "BDT")}
+                      {money(emp.salary, emp.salary_currency || "BDT")}
                     </td>
                     <td className="px-4 py-3">
                       <Badge tone={statusTone(emp.status)}>{humanize(emp.status)}</Badge>
@@ -737,7 +739,7 @@ function EmployeesContent() {
                 </p>
               </div>
               <span className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-ink tabular-nums">
-                Gross: {formatMoney(grossPreview, form.currency)}
+                Gross: {money(grossPreview, form.currency)}
               </span>
             </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -791,12 +793,11 @@ function EmployeesContent() {
                   className={inputClass}
                 />
               </Field>
-              <Field label="Currency">
-                <input
+              <Field label="Currency" required>
+                <CurrencySelect
                   value={form.currency}
-                  onChange={(e) => setField("currency", e.target.value.toUpperCase())}
-                  maxLength={3}
-                  className={inputClass}
+                  onChange={(code) => setField("currency", code)}
+                  disabled={createMutation.isPending}
                 />
               </Field>
             </div>

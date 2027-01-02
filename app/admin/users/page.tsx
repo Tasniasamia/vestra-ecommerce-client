@@ -10,6 +10,7 @@ import { SearchFilterBar } from "@/components/common/filters/search-filter-bar";
 import { useUrlParams } from "@/components/common/filters/use-url-params";
 import { getApiErrorMessage } from "@/lib/api/client";
 import type { UserRole } from "@/lib/api/types";
+import { formatDateTime } from "@/lib/hrm-format";
 
 function AdminUsersContent() {
   const { data: meData } = useMe();
@@ -19,12 +20,22 @@ function AdminUsersContent() {
   const page = listQuery.page;
   const limit = Math.min(100, Math.max(1, getNumber("limit", 10)));
   const roleFilter = (sp.get("role") ?? "") as "" | UserRole;
+  const verifiedRaw = sp.get("is_verified");
+  const activeRaw = sp.get("is_active");
+  const verifiedFilter =
+    verifiedRaw === "true" ? true : verifiedRaw === "false" ? false : undefined;
+  const activeFilter =
+    activeRaw === "true" ? true : activeRaw === "false" ? false : undefined;
 
   const { data, isLoading } = useUsers({
     page,
     limit,
     ...(listQuery.search ? { search: listQuery.search } : {}),
     ...(roleFilter ? { role: roleFilter } : {}),
+    ...(verifiedFilter !== undefined ? { is_verified: verifiedFilter } : {}),
+    ...(activeFilter !== undefined ? { is_active: activeFilter } : {}),
+    ...(listQuery.sort_by ? { sort_by: listQuery.sort_by } : {}),
+    ...(listQuery.sort_dir ? { sort_dir: listQuery.sort_dir } : {}),
   });
 
   const updateMemberMutation = useUpdateMember();
@@ -45,7 +56,28 @@ function AdminUsersContent() {
 
         <div className="flex flex-wrap items-center gap-2">
           <div className="min-w-[260px] flex-1">
-            <SearchFilterBar placeholder="Search users..." className="border-0 p-0 shadow-none" />
+            <SearchFilterBar
+              placeholder="Search name, email or phone..."
+              className="border-0 p-0 shadow-none"
+              filters={[
+                {
+                  key: "is_verified",
+                  label: "Verification",
+                  options: [
+                    { value: "true", label: "Verified" },
+                    { value: "false", label: "Unverified" },
+                  ],
+                },
+                {
+                  key: "is_active",
+                  label: "Account status",
+                  options: [
+                    { value: "true", label: "Active" },
+                    { value: "false", label: "Inactive" },
+                  ],
+                },
+              ]}
+            />
           </div>
 
           <div className="flex flex-wrap gap-1.5">
@@ -72,20 +104,24 @@ function AdminUsersContent() {
               <th className="px-4 py-3">User</th>
               <th className="px-4 py-3">Phone</th>
               <th className="px-4 py-3">Role</th>
-              <th className="px-4 py-3">Status</th>
+              <th className="px-4 py-3">Verification</th>
+              <th className="px-4 py-3">Account Status</th>
+              <th className="px-4 py-3">Last Login</th>
+              <th className="px-4 py-3">Created At</th>
+              <th className="px-4 py-3">Updated At</th>
               <th className="px-4 py-3 text-right">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-border bg-white">
             {isLoading ? (
               <tr>
-                <td colSpan={5} className="px-4 py-10 text-center text-xs text-muted">
+                <td colSpan={9} className="px-4 py-10 text-center text-xs text-muted">
                   Loading users...
                 </td>
               </tr>
             ) : users.length === 0 ? (
               <tr>
-                <td colSpan={5} className="px-4 py-10 text-center text-xs text-muted">
+                <td colSpan={9} className="px-4 py-10 text-center text-xs text-muted">
                   No matching users found.
                 </td>
               </tr>
@@ -142,6 +178,32 @@ function AdminUsersContent() {
                       <button
                         type="button"
                         disabled={isSelf || updateMemberMutation.isPending}
+                        title={isSelf ? "Cannot change own verification" : "Toggle verification"}
+                        onClick={() =>
+                          updateMemberMutation.mutate(
+                            { id: u.id, payload: { is_verified: !u.is_verified } },
+                            {
+                              onSuccess: () =>
+                                toast.success(
+                                  `${u.full_name} marked ${!u.is_verified ? "verified" : "unverified"}.`,
+                                ),
+                              onError: (err) => toast.error(getApiErrorMessage(err)),
+                            },
+                          )
+                        }
+                        className={`cursor-pointer rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
+                          u.is_verified
+                            ? "bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                            : "bg-amber-50 text-amber-700 hover:bg-amber-100"
+                        }`}
+                      >
+                        {u.is_verified ? "Verified" : "Unverified"}
+                      </button>
+                    </td>
+                    <td className="px-4 py-3">
+                      <button
+                        type="button"
+                        disabled={isSelf || updateMemberMutation.isPending}
                         onClick={() =>
                           updateMemberMutation.mutate(
                             { id: u.id, payload: { is_active: !u.is_active } },
@@ -162,6 +224,15 @@ function AdminUsersContent() {
                       >
                         {u.is_active ? "Active" : "Inactive"}
                       </button>
+                    </td>
+                    <td className="px-4 py-3 text-xs text-muted tabular-nums">
+                      {u.last_login_at ? formatDateTime(u.last_login_at) : "Never logged in"}
+                    </td>
+                    <td className="px-4 py-3 text-xs text-muted tabular-nums">
+                      {formatDateTime(u.created_at)}
+                    </td>
+                    <td className="px-4 py-3 text-xs text-muted tabular-nums">
+                      {u.updated_at ? formatDateTime(u.updated_at) : "—"}
                     </td>
                     <td className="px-4 py-3 text-right">
                       <button

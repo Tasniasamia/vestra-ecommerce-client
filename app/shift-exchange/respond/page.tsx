@@ -155,7 +155,7 @@ function RespondContent() {
                 ? "The shift exchange request has been rejected and all related links have been revoked."
                 : action === "accept"
                   ? "Your acceptance has been recorded. The request is now awaiting approver approval."
-                  : "The shift exchange has been approved. Both schedules have been swapped and the employees have been notified.",
+                  : "The shift exchange has been approved. Confirmed assignments were recorded for the exchanged date and the employees have been notified.",
           });
         },
         onError: (err) => toast.error(getApiErrorMessage(err)),
@@ -175,8 +175,8 @@ function RespondContent() {
           </h1>
           <p className="mt-1 text-xs text-muted">
             {isTarget
-              ? "A colleague has asked to swap shifts with you. Accepting forwards the request to an authorized approver for final approval."
-              : "The colleague has accepted this exchange. Approving swaps both schedules immediately."}
+              ? "A colleague has asked to exchange shifts with you on the same date. Accepting forwards the request to an authorized approver for final approval."
+              : "The colleague has accepted this exchange. Approving records the exchanged-date assignments immediately."}
           </p>
         </div>
         <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-nav px-2.5 py-1 text-[10px] font-medium text-muted">
@@ -196,11 +196,17 @@ function RespondContent() {
           <div className="mt-3 space-y-1 text-xs text-ink">
             <p className="flex items-center gap-1.5">
               <CalendarDays className="size-3.5 text-muted" />
-              {formatDate(request.requester_work_date)}
+              {formatDate(request.work_date || request.requester_work_date)}
             </p>
             <p className="flex items-center gap-1.5">
               <Clock className="size-3.5 text-muted" />
-              {request.requester_shift_name}
+              {request.requester_shift_name} · {formatTime(request.requester_scheduled_start)} –{" "}
+              {formatTime(request.requester_scheduled_end)}
+              {request.requester_crosses_midnight ? " (+1 day)" : ""}
+            </p>
+            <p className="text-[11px] text-muted">
+              {request.requester_employment_type.replace(/_/g, " ")} · break{" "}
+              {request.requester_break_minutes ?? 0}m
             </p>
           </div>
         </div>
@@ -215,11 +221,17 @@ function RespondContent() {
           <div className="mt-3 space-y-1 text-xs text-ink">
             <p className="flex items-center gap-1.5">
               <CalendarDays className="size-3.5 text-muted" />
-              {formatDate(request.target_work_date)}
+              {formatDate(request.work_date || request.target_work_date)}
             </p>
             <p className="flex items-center gap-1.5">
               <Clock className="size-3.5 text-muted" />
-              {request.target_shift_name}
+              {request.target_shift_name} · {formatTime(request.target_scheduled_start)} –{" "}
+              {formatTime(request.target_scheduled_end)}
+              {request.target_crosses_midnight ? " (+1 day)" : ""}
+            </p>
+            <p className="text-[11px] text-muted">
+              {request.target_employment_type.replace(/_/g, " ")} · break{" "}
+              {request.target_break_minutes ?? 0}m
             </p>
           </div>
         </div>
@@ -228,9 +240,11 @@ function RespondContent() {
       <div className="mb-5 flex items-center justify-center gap-2 rounded-lg bg-ink px-4 py-2.5 text-xs text-white">
         <ArrowLeftRight className="size-4 shrink-0" />
         <span>
-          {request.requester_name} will work {formatDate(request.target_work_date)} (
-          {request.target_shift_name}) and {request.target_name} will work{" "}
-          {formatDate(request.requester_work_date)} ({request.requester_shift_name}).
+          On {formatDate(request.work_date || request.requester_work_date)}, {request.requester_name}{" "}
+          will work {request.target_shift_name} ({formatTime(request.target_scheduled_start)} –{" "}
+          {formatTime(request.target_scheduled_end)}) and {request.target_name} will work{" "}
+          {request.requester_shift_name} ({formatTime(request.requester_scheduled_start)} –{" "}
+          {formatTime(request.requester_scheduled_end)}).
         </span>
       </div>
 

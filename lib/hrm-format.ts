@@ -28,34 +28,89 @@ export function formatMoney(
 }
 
 function parseDateOnly(value: string): Date | null {
-  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
+  // Only treat strict calendar dates as date-only values (no timezone shifts).
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
   if (!m) return null;
-  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
-export function formatDate(value?: string | null, fallback = "—"): string {
-  if (!value) return fallback;
-  const d = parseDateOnly(value);
-  if (!d) return fallback;
-  return d.toLocaleDateString("en-GB", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
+const DHAKA_TIME_ZONE = "Asia/Dhaka";
+
+function dhakaParts(date: Date, withTime: boolean): Record<string, string> | null {
+  if (Number.isNaN(date.getTime())) return null;
+  try {
+    const formatter = new Intl.DateTimeFormat("en-GB", {
+      timeZone: DHAKA_TIME_ZONE,
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      ...(withTime
+        ? { hour: "2-digit", minute: "2-digit", hour12: true }
+        : {}),
+    });
+    const parts: Record<string, string> = {};
+    for (const part of formatter.formatToParts(date)) {
+      if (part.type !== "literal") parts[part.type] = part.value;
+    }
+    return parts;
+  } catch {
+    return null;
+  }
 }
 
+function formatPartsDate(parts: Record<string, string>, withTime: boolean): string {
+  const base = `${parts.day} ${parts.month}, ${parts.year}`;
+  if (!withTime) return base;
+  const period = (parts.dayPeriod ?? "").toUpperCase();
+  return `${base}, ${parts.hour}:${parts.minute} ${period}`.trim();
+}
+
+function formatDateOnlyParts(isoDate: string): string | null {
+  const d = parseDateOnly(isoDate);
+  if (!d) return null;
+  const parts = dhakaParts(new Date(d.getTime() + 12 * 60 * 60 * 1000), false);
+  // For date-only inputs, format the calendar parts directly without timezone conversion.
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate.trim());
+  if (!m) return parts ? formatPartsDate(parts, false) : null;
+  const monthNames = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+  ];
+  const month = monthNames[Number(m[2]) - 1];
+  if (!month) return null;
+  return `${m[3]} ${month}, ${m[1]}`;
+}
+
+/** Format calendar date in Asia/Dhaka as `DD MMM, YYYY` (e.g. 28 Dec, 2026). */
+export function formatDate(value?: string | null, fallback = "—"): string {
+  if (!value) return fallback;
+  const raw = String(value).trim();
+  if (!raw) return fallback;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    return formatDateOnlyParts(raw) ?? fallback;
+  }
+  const d = new Date(raw);
+  const parts = dhakaParts(d, false);
+  if (!parts) return fallback;
+  return formatPartsDate(parts, false);
+}
+
+/**
+ * Format a timestamp in Asia/Dhaka as `DD MMM, YYYY, hh:mm AM/PM`
+ * (e.g. 28 Dec, 2026, 05:31 PM). Date-only values render without a time.
+ */
 export function formatDateTime(value?: string | null, fallback = "—"): string {
   if (!value) return fallback;
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return fallback;
-  return d.toLocaleString("en-GB", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  const raw = String(value).trim();
+  if (!raw) return fallback;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    return formatDateOnlyParts(raw) ?? fallback;
+  }
+  const d = new Date(raw);
+  const parts = dhakaParts(d, true);
+  if (!parts) return fallback;
+  return formatPartsDate(parts, true);
 }
 
 export function formatTime(value?: string | null, fallback = "—"): string {
@@ -63,7 +118,16 @@ export function formatTime(value?: string | null, fallback = "—"): string {
   if (/^\d{2}:\d{2}/.test(value)) return value.slice(0, 5);
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return fallback;
-  return d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  try {
+    return new Intl.DateTimeFormat("en-US", {
+      timeZone: DHAKA_TIME_ZONE,
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: true,
+    }).format(d);
+  } catch {
+    return fallback;
+  }
 }
 
 export function formatDuration(minutes?: number | null, fallback = "—"): string {
@@ -110,10 +174,10 @@ export function todayDhakaDate(): string {
 export function shiftDate(date: string, days: number): string {
   const d = parseDateOnly(date);
   if (!d) return date;
-  d.setDate(d.getDate() + days);
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
+  d.setUTCDate(d.getUTCDate() + days);
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(d.getUTCDate()).padStart(2, "0");
   return `${y}-${m}-${day}`;
 }
 

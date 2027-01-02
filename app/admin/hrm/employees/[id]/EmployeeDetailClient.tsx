@@ -24,11 +24,16 @@ import {
   useAddSalaryRevision,
   useHrmDepartments,
   useHrmEmployee,
+  useHrmSalaryHistory,
   useHrmShifts,
   useReplaceEmployeePermissions,
   useUpdateEmployee,
 } from "@/hooks/api/use-hrm";
 import { useHrmCan } from "@/hooks/use-hrm-can";
+import { useMoney } from "@/hooks/use-money";
+import { usePreferences } from "@/components/providers/PreferencesProvider";
+import { CurrencySelect } from "@/components/hrm/CurrencySelect";
+import { Pagination } from "@/components/common/Pagination";
 import { getApiErrorMessage } from "@/lib/api/client";
 import {
   ECOMMERCE_PERMISSION_MODULES,
@@ -39,7 +44,6 @@ import {
 import {
   formatDate,
   formatDateTime,
-  formatMoney,
   formatTime,
   formatWorkingDays,
   humanize,
@@ -51,6 +55,7 @@ import type {
   HrmEmploymentType,
   HrmModuleKey,
   SalaryRevisionPayload,
+  SalaryHistoryFilters,
 } from "@/lib/api/types";
 import { PermissionGate } from "@/components/hrm/PermissionGate";
 import {
@@ -79,6 +84,15 @@ const EMPLOYMENT_TYPES: HrmEmploymentType[] = ["full_time", "part_time"];
 const EMPLOYEE_STATUSES: HrmEmployeeStatus[] = ["active", "on_leave", "terminated"];
 const CHANGE_TYPES: SalaryRevisionPayload["change_type"][] = [
   "increment",
+  "decrement",
+  "promotion",
+  "adjustment",
+  "correction",
+];
+const HISTORY_CHANGE_TYPES: Array<SalaryRevisionPayload["change_type"] | "initial"> = [
+  "initial",
+  "increment",
+  "decrement",
   "promotion",
   "adjustment",
   "correction",
@@ -147,6 +161,36 @@ function EmployeeDetailContent({ id }: { id: string }) {
   const departments = deptData?.departments ?? [];
   const revisionMutation = useAddSalaryRevision(id);
   const permissionsMutation = useReplaceEmployeePermissions(id);
+  const money = useMoney();
+  const { currencies } = usePreferences();
+
+  const [historyPage, setHistoryPage] = useState(1);
+  const [historyLimit, setHistoryLimit] = useState(10);
+  const [historyFrom, setHistoryFrom] = useState("");
+  const [historyTo, setHistoryTo] = useState("");
+  const [historyType, setHistoryType] = useState<
+    NonNullable<SalaryHistoryFilters["change_type"]> | ""
+  >("");
+  const [historyDepartment, setHistoryDepartment] = useState("");
+  const historyFilters = useMemo(
+    () => ({
+      page: historyPage,
+      limit: historyLimit,
+      ...(historyFrom ? { from: historyFrom } : {}),
+      ...(historyTo ? { to: historyTo } : {}),
+      ...(historyType ? { change_type: historyType } : {}),
+      ...(historyDepartment ? { department: historyDepartment } : {}),
+    }),
+    [historyPage, historyLimit, historyFrom, historyTo, historyType, historyDepartment],
+  );
+  const {
+    data: historyData,
+    isLoading: historyLoading,
+    isError: historyError,
+    error: historyErrorObj,
+  } = useHrmSalaryHistory(id, historyFilters);
+  const historyRevisions = historyData?.salary_history ?? [];
+  const historyPagination = historyData?.pagination;
 
   const canUpdateEmployee = useHrmCan("hrm_employees", "update");
   const canUpdatePermissions = useHrmCan("hrm_employees", "update");
@@ -285,6 +329,81 @@ function EmployeeDetailContent({ id }: { id: string }) {
       toast.error("Effective date is required.");
       return;
     }
+    const designation = revision.designation.trim();
+    const department = revision.department.trim();
+    if (!designation) {
+      toast.error("Designation is required.");
+      return;
+    }
+    if (!department) {
+      toast.error("Department is required.");
+      return;
+    }
+    const currency = revision.currency.trim().toUpperCase() || "BDT";
+    const cents = (v: unknown) => Math.round(Number(v || 0) * 100);
+
+    if (latestRevision) {
+      const unchanged =
+        cents(latestRevision.basic_salary) === cents(revision.basic_salary) &&
+        cents(latestRevision.house_rent_allowance) === cents(revision.house_rent_allowance) &&
+        cents(latestRevision.medical_allowance) === cents(revision.medical_allowance) &&
+        cents(latestRevision.transport_allowance) === cents(revision.transport_allowance) &&
+        cents(latestRevision.other_allowances) === cents(revision.other_allowances) &&
+        String(latestRevision.currency || "BDT").toUpperCase() === currency &&
+        String(latestRevision.designation ?? "").trim() === designation &&
+        String(latestRevision.department ?? "").trim() === department;
+      if (unchanged) {
+        toast.info("No changes detected.");
+        return;
+      }
+
+      // Validate salary direction for increment / decrement / promotion.
+      if (
+        revision.change_type === "increment" ||
+        revision.change_type === "decrement" ||
+        revision.change_type === "promotion"
+      ) {
+        const prevCurrency = String(latestRevision.currency || "BDT").toUpperCase();
+        const prevGross = Number(
+          Number(latestRevision.basic_salary || 0) +
+            Number(latestRevision.house_rent_allowance || 0) +
+            Number(latestRevision.medical_allowance || 0) +
+            Number(latestRevision.transport_allowance || 0) +
+            Number(latestRevision.other_allowances || 0),
+        );
+        let comparablePrevious: number | null = prevCurrency === currency ? prevGross : null;
+        if (comparablePrevious === null) {
+          const from = currencies.find((c) => c.code.toUpperCase() === prevCurrency);
+          const to = currencies.find((c) => c.code.toUpperCase() === currency);
+          const fromRate = Number(from?.rate_to_bdt ?? 0);
+          const toRate = Number(to?.rate_to_bdt ?? 0);
+          if (fromRate > 0 && toRate > 0) {
+            comparablePrevious = (prevGross * fromRate) / toRate;
+          }
+        }
+        if (comparablePrevious !== null) {
+          if (revision.change_type === "increment" && !(revisionGross > comparablePrevious)) {
+            toast.error(
+              "Increment requires the new gross salary to be greater than the previous gross salary.",
+            );
+            return;
+          }
+          if (revision.change_type === "decrement" && !(revisionGross < comparablePrevious)) {
+            toast.error(
+              "Decrement requires the new gross salary to be less than the previous gross salary.",
+            );
+            return;
+          }
+          if (revision.change_type === "promotion" && revisionGross < comparablePrevious) {
+            toast.error(
+              "Promotion cannot reduce the gross salary. Use decrement for a salary reduction.",
+            );
+            return;
+          }
+        }
+      }
+    }
+
     revisionMutation.mutate(
       {
         effective_from: revision.effective_from,
@@ -293,14 +412,18 @@ function EmployeeDetailContent({ id }: { id: string }) {
         medical_allowance: Number(revision.medical_allowance || 0),
         transport_allowance: Number(revision.transport_allowance || 0),
         other_allowances: Number(revision.other_allowances || 0),
-        currency: revision.currency.trim().toUpperCase() || "BDT",
+        currency,
         change_type: revision.change_type,
-        ...(revision.designation.trim() ? { designation: revision.designation.trim() } : {}),
-        ...(revision.department.trim() ? { department: revision.department.trim() } : {}),
+        designation,
+        department,
         ...(revision.reason.trim() ? { reason: revision.reason.trim() } : {}),
       },
       {
-        onSuccess: () => {
+        onSuccess: (res) => {
+          if (res.unchanged) {
+            toast.info("No changes detected.");
+            return;
+          }
           toast.success("Salary revision recorded.");
           setRevisionOpen(false);
         },
@@ -429,7 +552,7 @@ function EmployeeDetailContent({ id }: { id: string }) {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           label="Current Gross Salary"
-          value={formatMoney(currentGross, latestRevision?.currency ?? "BDT")}
+          value={money(currentGross, latestRevision?.currency ?? "BDT")}
           sub={
             latestRevision
               ? `Effective ${formatDate(latestRevision.effective_from)}`
@@ -484,8 +607,17 @@ function EmployeeDetailContent({ id }: { id: string }) {
               label="Login Account"
               value={`${employee.user_role ?? "employee"} · ${employee.user_is_active ? "Active" : "Disabled"} · ${employee.user_is_verified ? "Verified" : "Unverified"}`}
             />
-            <InfoRow icon={CalendarDays} label="Last Login" value={formatDateTime(employee.user_last_login_at)} />
-            <InfoRow icon={CalendarDays} label="Created" value={formatDateTime(employee.created_at)} />
+            <InfoRow
+              icon={CalendarDays}
+              label="Last Login"
+              value={
+                employee.user_last_login_at
+                  ? formatDateTime(employee.user_last_login_at)
+                  : "Never logged in"
+              }
+            />
+            <InfoRow icon={CalendarDays} label="Created At" value={formatDateTime(employee.created_at)} />
+            <InfoRow icon={CalendarDays} label="Updated At" value={formatDateTime(employee.updated_at)} />
           </dl>
         </Card>
 
@@ -509,7 +641,7 @@ function EmployeeDetailContent({ id }: { id: string }) {
               <div className="flex items-center justify-between gap-2 rounded-lg bg-nav/60 px-3 py-2.5">
                 <span className="text-xs text-muted">Gross monthly</span>
                 <span className="text-sm font-semibold text-ink tabular-nums">
-                  {formatMoney(currentGross, latestRevision.currency)}
+                  {money(currentGross, latestRevision.currency)}
                 </span>
               </div>
               <dl className="space-y-2 text-xs">
@@ -562,6 +694,11 @@ function EmployeeDetailContent({ id }: { id: string }) {
               icon={CalendarDays}
               label="Working days"
               value={formatWorkingDays(workConfig.working_days, "Policy default")}
+            />
+            <InfoRow
+              icon={CalendarDays}
+              label="Weekend"
+              value={formatWorkingDays(workConfig.weekend_days, "Not configured")}
             />
             <InfoRow
               icon={Pencil}
@@ -630,13 +767,102 @@ function EmployeeDetailContent({ id }: { id: string }) {
         title="Salary History & Promotions"
         description="Append-only compensation revisions used for payroll snapshots"
       >
-        {revisionsSorted.length === 0 ? (
+        <div className="mb-4 rounded-lg border border-ink/8 bg-nav/30 p-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            <Field label="From date">
+              <input
+                type="date"
+                value={historyFrom}
+                onChange={(e) => {
+                  setHistoryFrom(e.target.value);
+                  setHistoryPage(1);
+                }}
+                className={inputClass}
+              />
+            </Field>
+            <Field label="To date">
+              <input
+                type="date"
+                value={historyTo}
+                onChange={(e) => {
+                  setHistoryTo(e.target.value);
+                  setHistoryPage(1);
+                }}
+                className={inputClass}
+              />
+            </Field>
+            <Field label="Revision type">
+              <select
+                value={historyType}
+                onChange={(e) => {
+                  setHistoryType(e.target.value as typeof historyType);
+                  setHistoryPage(1);
+                }}
+                className={selectClass}
+              >
+                <option value="">All types</option>
+                {HISTORY_CHANGE_TYPES.map((t) => (
+                  <option key={t} value={t}>
+                    {humanize(t)}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Department">
+              <select
+                value={historyDepartment}
+                onChange={(e) => {
+                  setHistoryDepartment(e.target.value);
+                  setHistoryPage(1);
+                }}
+                className={selectClass}
+              >
+                <option value="">All departments</option>
+                {departments.map((d) => (
+                  <option key={d.id} value={d.name}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <div className="flex items-end">
+              <button
+                type="button"
+                onClick={() => {
+                  setHistoryFrom("");
+                  setHistoryTo("");
+                  setHistoryType("");
+                  setHistoryDepartment("");
+                  setHistoryPage(1);
+                }}
+                className="w-full cursor-pointer rounded-lg border border-ink/15 bg-white px-3 py-2 text-sm font-medium text-ink hover:bg-nav"
+              >
+                Reset Filters
+              </button>
+            </div>
+          </div>
+        </div>
+        {historyError ? (
+          <div className="mb-4">
+            <ErrorBanner
+              message={getApiErrorMessage(historyErrorObj, "Unable to load salary history.")}
+            />
+          </div>
+        ) : null}
+        {historyLoading && !historyData ? (
+          <p className="py-8 text-center text-xs text-muted">Loading salary history...</p>
+        ) : historyRevisions.length === 0 ? (
           <EmptyState
-            title="No revisions recorded"
-            description="Adding a revision preserves the full compensation timeline."
+            title="No revisions found"
+            description={
+              historyFrom || historyTo || historyType || historyDepartment
+                ? "Try changing or resetting the salary history filters."
+                : "Adding a revision preserves the full compensation timeline."
+            }
             icon={TrendingUp}
           />
         ) : (
+          <>
           <div className="overflow-x-auto rounded-lg border border-ink/8">
             <table className="w-full text-left text-sm">
               <thead className="border-b border-border bg-nav/80 text-[11px] font-medium tracking-[0.04em] text-muted uppercase">
@@ -648,36 +874,39 @@ function EmployeeDetailContent({ id }: { id: string }) {
                   <th className="px-4 py-2.5 text-right">Gross</th>
                   <th className="px-4 py-2.5">Designation / Dept</th>
                   <th className="px-4 py-2.5">Reason</th>
+                  <th className="px-4 py-2.5">Created At</th>
+                  <th className="px-4 py-2.5">Updated At</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {revisionsSorted.map((r, idx) => {
+                {historyRevisions.map((r) => {
                   const gross =
                     Number(r.basic_salary) +
                     Number(r.house_rent_allowance) +
                     Number(r.medical_allowance) +
                     Number(r.transport_allowance) +
                     Number(r.other_allowances);
+                  const isCurrent = r.id === latestRevision?.id;
                   return (
-                    <tr key={r.id} className={idx === 0 ? "bg-emerald-50/30" : "hover:bg-nav/40"}>
+                    <tr key={r.id} className={isCurrent ? "bg-emerald-50/30" : "hover:bg-nav/40"}>
                       <td className="px-4 py-3 text-xs font-medium text-ink whitespace-nowrap">
                         {formatDate(r.effective_from)}
-                        {idx === 0 ? (
+                        {isCurrent ? (
                           <span className="ml-2 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] text-emerald-700">
                             Current
                           </span>
                         ) : null}
                       </td>
                       <td className="px-4 py-3">
-                        <Badge tone={r.change_type === "promotion" ? "info" : r.change_type === "increment" ? "success" : "neutral"}>
+                        <Badge tone={r.change_type === "promotion" ? "info" : r.change_type === "increment" ? "success" : r.change_type === "decrement" ? "danger" : "neutral"}>
                           {humanize(r.change_type)}
                         </Badge>
                       </td>
                       <td className="px-4 py-3 text-right text-xs text-ink tabular-nums">
-                        {formatMoney(r.basic_salary, r.currency)}
+                        {money(r.basic_salary, r.currency)}
                       </td>
                       <td className="px-4 py-3 text-right text-xs text-ink tabular-nums">
-                        {formatMoney(
+                        {money(
                           Number(r.house_rent_allowance) +
                             Number(r.medical_allowance) +
                             Number(r.transport_allowance) +
@@ -686,7 +915,7 @@ function EmployeeDetailContent({ id }: { id: string }) {
                         )}
                       </td>
                       <td className="px-4 py-3 text-right text-xs font-semibold text-ink tabular-nums">
-                        {formatMoney(gross, r.currency)}
+                        {money(gross, r.currency)}
                       </td>
                       <td className="px-4 py-3 text-xs text-muted">
                         {[r.designation, r.department].filter(Boolean).join(" · ") || "—"}
@@ -694,12 +923,36 @@ function EmployeeDetailContent({ id }: { id: string }) {
                       <td className="max-w-[220px] truncate px-4 py-3 text-xs text-muted" title={r.reason ?? undefined}>
                         {r.reason || "—"}
                       </td>
+                      <td className="px-4 py-3 text-xs text-muted whitespace-nowrap">
+                        {formatDateTime(r.created_at)}
+                      </td>
+                      <td className="px-4 py-3 text-xs text-muted whitespace-nowrap">
+                        {r.updated_at ? formatDateTime(r.updated_at) : "—"}
+                      </td>
                     </tr>
                   );
                 })}
               </tbody>
             </table>
           </div>
+          {historyPagination ? (
+            <div className="mt-4">
+              <Pagination
+                page={historyPagination.page}
+                totalPages={historyPagination.totalPages}
+                total={historyPagination.total}
+                limit={historyLimit}
+                onPageChange={setHistoryPage}
+                onLimitChange={(l) => {
+                  setHistoryLimit(l);
+                  setHistoryPage(1);
+                }}
+                limitOptions={[10, 20, 50]}
+                itemLabel="revisions"
+              />
+            </div>
+          ) : null}
+          </>
         )}
       </Card>
 
@@ -954,12 +1207,11 @@ function EmployeeDetailContent({ id }: { id: string }) {
                 className={inputClass}
               />
             </Field>
-            <Field label="Currency">
-              <input
+            <Field label="Currency" required>
+              <CurrencySelect
                 value={revision.currency}
-                onChange={(e) => setRevision({ ...revision, currency: e.target.value.toUpperCase() })}
-                maxLength={3}
-                className={inputClass}
+                onChange={(code) => setRevision({ ...revision, currency: code })}
+                disabled={revisionMutation.isPending}
               />
             </Field>
             <Field label="House rent allowance">
@@ -1002,21 +1254,31 @@ function EmployeeDetailContent({ id }: { id: string }) {
                 className={inputClass}
               />
             </Field>
-            <Field label="Designation (optional)">
+            <Field label="Designation" required>
               <input
                 value={revision.designation}
                 onChange={(e) => setRevision({ ...revision, designation: e.target.value })}
                 className={inputClass}
-                placeholder="Updates profile when provided"
+                placeholder="e.g. Senior Software Engineer"
               />
             </Field>
-            <Field label="Department (optional)">
-              <input
+            <Field label="Department" required hint="Loaded from the Department API">
+              <select
                 value={revision.department}
                 onChange={(e) => setRevision({ ...revision, department: e.target.value })}
-                className={inputClass}
-                placeholder="Updates profile when provided"
-              />
+                className={selectClass}
+              >
+                <option value="">Select department</option>
+                {revision.department &&
+                !departments.some((d) => d.name === revision.department) ? (
+                  <option value={revision.department}>{revision.department}</option>
+                ) : null}
+                {departments.map((d) => (
+                  <option key={d.id} value={d.name}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
             </Field>
             <Field label="Reason / note" className="sm:col-span-2">
               <textarea
@@ -1031,7 +1293,7 @@ function EmployeeDetailContent({ id }: { id: string }) {
           <div className="flex items-center justify-between rounded-lg bg-nav/60 px-4 py-3 text-sm">
             <span className="text-xs text-muted">New gross salary</span>
             <span className="font-semibold text-ink tabular-nums">
-              {formatMoney(revisionGross, revision.currency || "BDT")}
+              {money(revisionGross, revision.currency || "BDT")}
             </span>
           </div>
         </div>
@@ -1071,10 +1333,11 @@ function SalaryLine({
   value: string | number;
   currency: string;
 }) {
+  const money = useMoney();
   return (
     <div className="flex items-center justify-between gap-2">
       <span className="text-muted">{label}</span>
-      <span className="font-medium text-ink tabular-nums">{formatMoney(value, currency)}</span>
+      <span className="font-medium text-ink tabular-nums">{money(value, currency)}</span>
     </div>
   );
 }

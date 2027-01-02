@@ -62,6 +62,8 @@ export function useRegister() {
 }
 
 export function useVerifyOtp() {
+  const queryClient = useQueryClient();
+
   return useMutation({
     mutationFn: async (payload: VerifyOtpPayload) => {
       const { data } = await apiClient.post<ApiResponse<VerifyOtpResponseData>>(
@@ -69,6 +71,28 @@ export function useVerifyOtp() {
         payload,
       );
       return data;
+    },
+    onSuccess: (response) => {
+      // Registration verification also completes login and returns a full session.
+      const session = response.data;
+      if (session.accessToken && session.refreshToken && session.user) {
+        setStoredTokens(
+          {
+            accessToken: session.accessToken,
+            refreshToken: session.refreshToken,
+            accessTokenExpiresIn: session.accessTokenExpiresIn ?? 0,
+            accessTokenExpiresAt: session.accessTokenExpiresAt ?? "",
+            refreshTokenExpiresIn: session.refreshTokenExpiresIn ?? 0,
+            refreshTokenExpiresAt: session.refreshTokenExpiresAt ?? "",
+          },
+          session.user.role,
+        );
+        queryClient.setQueryData<MeResponseData>(queryKeys.auth.me(), {
+          user: session.user,
+          permissions: session.permissions ?? [],
+        });
+        queryClient.invalidateQueries({ queryKey: queryKeys.auth.all });
+      }
     },
   });
 }

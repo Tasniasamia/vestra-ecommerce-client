@@ -12,6 +12,7 @@ import type {
   PaginationMeta,
   PaymentAggregateSummary,
   PaymentRecord,
+  RevenueOverviewData,
 } from "@/lib/api/types";
 import {
   effectivePaymentStatusForPayment,
@@ -84,6 +85,22 @@ async function fetchAdminPaymentsPage(
   params: AdminPaymentListParams,
 ): Promise<PaginatedPaymentsData> {
   return fetchPaymentsPage(API_ENDPOINTS.payments.listAdmin, params);
+}
+
+/** Admin: dynamic monthly revenue overview for a selected year (defaults to latest data). */
+export function useRevenueOverview(year?: number | string) {
+  return useQuery({
+    queryKey: queryKeys.payments.revenue(year),
+    queryFn: async () => {
+      const { data } = await apiClient.get<ApiResponse<RevenueOverviewData>>(
+        API_ENDPOINTS.payments.revenue,
+        { params: year ? { year } : undefined },
+      );
+      return data.data;
+    },
+    placeholderData: keepPreviousData,
+    retry: false,
+  });
 }
 
 /** Admin: paginated, searchable and filterable list of every payment. */

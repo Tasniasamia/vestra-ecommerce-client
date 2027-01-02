@@ -11,13 +11,9 @@ import { API_ENDPOINTS } from "@/lib/api/endpoints";
 import { queryKeys } from "@/lib/api/query-keys";
 import { cleanParams } from "@/lib/hrm-format";
 import type {
-  ActivitySessionSummary,
   AdjustLeaveBalancePayload,
   AdminHrmDashboard,
   ApiResponse,
-  BulkSchedulePayload,
-  BulkScheduleResult,
-  ColleagueSchedulesData,
   CreateAdminLeaveRequestPayload,
   CreateAttendancePayload,
   CreateEmployeePayload,
@@ -26,7 +22,6 @@ import type {
   CreatePayrollPolicyPayload,
   CreatePayrollRunPayload,
   CreatePayoutPayload,
-  CreateSchedulePayload,
   CreateShiftExchangePayload,
   CreateShiftPayload,
   EmployeeDashboard,
@@ -34,7 +29,6 @@ import type {
   EmployeePayslip,
   HrmAttendanceRecord,
   HrmActivityData,
-  HrmAuditLog,
   HrmDepartment,
   HrmEmployeeDetailResponse,
   HrmEmployeeDirectoryItem,
@@ -56,6 +50,7 @@ import type {
   MyHolidaysData,
   MySchedulesData,
   PaginatedEmployeesData,
+  PaginatedSalaryHistoryData,
   PaginationMeta,
   PayrollAdjustment,
   PayrollPolicy,
@@ -68,8 +63,11 @@ import type {
   PerformanceLeaderboard,
   PerformanceScoringSettings,
   ReplacePermissionsPayload,
-  SalaryRevision,
+  SalaryHistoryFilters,
   SalaryRevisionPayload,
+  ShiftExchangeCalendarData,
+  ShiftExchangeColleagueDetailData,
+  ShiftExchangeColleaguesData,
   ShiftExchangeTokenPreview,
   SpecialWorkingDay,
   UpdateAttendancePayload,
@@ -204,6 +202,24 @@ export function useHrmEmployee(id?: string) {
         ),
       ),
     enabled: Boolean(id),
+  });
+}
+
+export function useHrmSalaryHistory(
+  employeeId: string | undefined,
+  filters: SalaryHistoryFilters = {},
+) {
+  return useQuery({
+    queryKey: queryKeys.hrm.employees.salaryHistory(employeeId ?? "", filters),
+    queryFn: async () =>
+      unwrap(
+        await apiClient.get<ApiResponse<PaginatedSalaryHistoryData>>(
+          API_ENDPOINTS.hrm.employees.salaryHistory(employeeId!),
+          { params: cleanParams(filters) },
+        ),
+      ),
+    enabled: Boolean(employeeId),
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -465,40 +481,6 @@ export function useHrmSchedules(filters: ListSchedulesParams = {}) {
         >(API_ENDPOINTS.hrm.schedules.list, { params: cleanParams(filters) }),
       ),
     placeholderData: keepPreviousData,
-  });
-}
-
-export function useCreateSchedule() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (payload: CreateSchedulePayload) =>
-      unwrap(
-        await apiClient.post<ApiResponse<{ schedule: HrmSchedule }>>(
-          API_ENDPOINTS.hrm.schedules.create,
-          payload,
-        ),
-      ),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.hrm.schedules.all() });
-      queryClient.invalidateQueries({ queryKey: queryKeys.hrm.dashboard() });
-    },
-  });
-}
-
-export function useBulkSchedule() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (payload: BulkSchedulePayload) =>
-      unwrap(
-        await apiClient.post<ApiResponse<BulkScheduleResult>>(
-          API_ENDPOINTS.hrm.schedules.bulk,
-          payload,
-        ),
-      ),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.hrm.schedules.all() });
-      queryClient.invalidateQueries({ queryKey: queryKeys.hrm.dashboard() });
-    },
   });
 }
 
@@ -995,7 +977,9 @@ export function useRespondShiftToken(token: string) {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.hrm.shiftTokens.all() });
       queryClient.invalidateQueries({ queryKey: queryKeys.hrm.shiftExchanges.all() });
-      queryClient.invalidateQueries({ queryKey: queryKeys.hrm.me.all() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.hrm.schedules.all() });
+      queryClient.invalidateQueries({ queryKey: [...queryKeys.hrm.me.all(), "shift-exchanges"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.hrm.me.dashboard() });
       queryClient.invalidateQueries({ queryKey: queryKeys.hrm.dashboard() });
     },
   });
@@ -1573,16 +1557,52 @@ export function useHrmDirectory() {
   });
 }
 
-export function useColleagueSchedules(employeeId?: string) {
+export function useShiftExchangeCalendar(month?: string, enabled = true) {
   return useQuery({
-    queryKey: queryKeys.hrm.me.colleagueSchedules(employeeId ?? ""),
+    queryKey: queryKeys.hrm.me.shiftExchangeCalendar(month ?? ""),
     queryFn: async () =>
       unwrap(
-        await apiClient.get<ApiResponse<ColleagueSchedulesData>>(
-          API_ENDPOINTS.hrmMe.colleagueSchedules(employeeId!),
+        await apiClient.get<ApiResponse<ShiftExchangeCalendarData>>(
+          API_ENDPOINTS.hrmMe.shiftExchangeCalendar,
+          { params: { month } },
         ),
       ),
-    enabled: Boolean(employeeId),
+    enabled: Boolean(month) && enabled,
+  });
+}
+
+export function useShiftExchangeColleagues(workDate?: string, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.hrm.me.shiftExchangeColleagues(workDate ?? ""),
+    queryFn: async () =>
+      unwrap(
+        await apiClient.get<ApiResponse<ShiftExchangeColleaguesData>>(
+          API_ENDPOINTS.hrmMe.shiftExchangeColleagues,
+          { params: { work_date: workDate } },
+        ),
+      ),
+    enabled: Boolean(workDate) && enabled,
+  });
+}
+
+export function useShiftExchangeColleagueDetail(
+  workDate?: string,
+  employeeId?: string,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: queryKeys.hrm.me.shiftExchangeColleagueDetail(
+      workDate ?? "",
+      employeeId ?? "",
+    ),
+    queryFn: async () =>
+      unwrap(
+        await apiClient.get<ApiResponse<ShiftExchangeColleagueDetailData>>(
+          API_ENDPOINTS.hrmMe.shiftExchangeColleagueDetail(employeeId!),
+          { params: { work_date: workDate } },
+        ),
+      ),
+    enabled: Boolean(workDate) && Boolean(employeeId) && enabled,
   });
 }
 

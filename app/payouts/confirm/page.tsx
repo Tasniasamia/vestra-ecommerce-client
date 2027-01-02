@@ -1,5 +1,6 @@
 "use client";
 
+import { useMoney } from "@/hooks/use-money";
 import { Suspense, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -22,13 +23,14 @@ import {
   usePayoutTokenPreview,
 } from "@/hooks/api/use-hrm";
 import { getApiErrorMessage } from "@/lib/api/client";
-import { formatDateTime, formatMoney, monthLabel } from "@/lib/hrm-format";
+import { formatDateTime, monthLabel } from "@/lib/hrm-format";
 
 function isUnauthorized(error: unknown): boolean {
   return axios.isAxiosError(error) && error.response?.status === 401;
 }
 
 function ConfirmContent() {
+  const money = useMoney();
   const searchParams = useSearchParams();
   const token = searchParams.get("token") ?? "";
   const [outcome, setOutcome] = useState<{
@@ -213,7 +215,7 @@ function ConfirmContent() {
               Amount
             </p>
             <p className="mt-1 text-2xl font-semibold text-ink tabular-nums">
-              {formatMoney(payout.amount, payout.currency)}
+              {money(payout.amount, payout.currency)}
             </p>
           </div>
           <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-1 text-[10px] font-medium text-amber-700">

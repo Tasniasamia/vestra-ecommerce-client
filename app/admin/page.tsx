@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import {
   ArrowUpRight,
   Image as ImageIcon,
@@ -12,23 +13,20 @@ import {
 } from "lucide-react";
 import { useMediaList } from "@/hooks/api/use-media";
 import { useUsers } from "@/hooks/api/use-users";
-
-const MONTHLY_REVENUE = [
-  { month: "Jan", value: 28 },
-  { month: "Feb", value: 42 },
-  { month: "Mar", value: 36 },
-  { month: "Apr", value: 58 },
-  { month: "May", value: 51 },
-  { month: "Jun", value: 74 },
-  { month: "Jul", value: 68 },
-  { month: "Aug", value: 86 },
-  { month: "Sep", value: 79 },
-  { month: "Oct", value: 92 },
-  { month: "Nov", value: 88 },
-  { month: "Dec", value: 100 },
-];
+import { useRevenueOverview } from "@/hooks/api/use-admin-payments";
+import { usePreferences } from "@/components/providers/PreferencesProvider";
+import { formatDate } from "@/lib/hrm-format";
 
 export default function AdminDashboardPage() {
+  const [revenueYear, setRevenueYear] = useState<number | undefined>(undefined);
+  const { formatPrice } = usePreferences();
+  const {
+    data: revenueData,
+    isLoading: revenueLoading,
+    isError: revenueError,
+    error: revenueErrorObj,
+    refetch: refetchRevenue,
+  } = useRevenueOverview(revenueYear);
   const { data: usersData, isLoading: usersLoading } = useUsers({ page: 1, limit: 8 });
   const { data: mediaData, isLoading: mediaLoading } = useMediaList({ page: 1, limit: 6 });
 
@@ -133,24 +131,89 @@ export default function AdminDashboardPage() {
                 Monthly storefront performance tracking
               </p>
             </div>
-            <span className="rounded-full bg-nav px-3 py-1 text-xs font-medium text-muted">
-              FY 2026
-            </span>
+            {revenueData && revenueData.years.length > 0 ? (
+              <select
+                aria-label="Revenue year"
+                value={revenueYear ?? revenueData.year}
+                onChange={(e) => setRevenueYear(Number(e.target.value))}
+                className="rounded-full border border-ink/10 bg-nav px-3 py-1 text-xs font-medium text-ink focus:border-ink focus:outline-none"
+              >
+                {revenueData.years.map((y) => (
+                  <option key={y} value={y}>
+                    {y}
+                  </option>
+                ))}
+              </select>
+            ) : null}
           </div>
 
-          <div className="mt-6 flex h-52 items-end justify-between gap-2 border-b border-border pb-3 sm:gap-3">
-            {MONTHLY_REVENUE.map((item) => (
-              <div key={item.month} className="group flex h-full flex-1 flex-col items-center justify-end gap-2">
-                <div className="relative flex w-full flex-1 items-end justify-center">
-                  <div
-                    style={{ height: `${item.value}%` }}
-                    className="w-full max-w-[30px] rounded-t-md bg-ink/15 transition-colors duration-200 group-hover:bg-ink"
-                  />
+          {revenueError ? (
+            <div className="mt-6 flex h-52 flex-col items-center justify-center gap-2 rounded-lg border border-red-200 bg-red-50/50 px-4 text-center">
+              <p className="text-xs font-medium text-red-700">
+                Unable to load revenue data
+                {revenueErrorObj instanceof Error && revenueErrorObj.message
+                  ? `: ${revenueErrorObj.message}`
+                  : "."}
+              </p>
+              <button
+                type="button"
+                onClick={() => refetchRevenue()}
+                className="rounded-md border border-red-200 bg-white px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-50"
+              >
+                Retry
+              </button>
+            </div>
+          ) : revenueLoading && !revenueData ? (
+            <div className="mt-6 flex h-52 items-end justify-between gap-2 border-b border-border pb-3 sm:gap-3">
+              {Array.from({ length: 12 }).map((_, index) => (
+                <div key={index} className="flex h-full flex-1 flex-col items-center justify-end gap-2">
+                  <div className="w-full max-w-[30px] flex-1 animate-pulse rounded-t-md bg-nav" />
+                  <span className="h-3 w-6 animate-pulse rounded bg-nav" />
                 </div>
-                <span className="text-[11px] font-medium text-muted">{item.month}</span>
+              ))}
+            </div>
+          ) : (
+            <>
+              {revenueData ? (
+                <p className="mt-3 text-xs text-muted">
+                  Total for {revenueData.year}:{" "}
+                  <span className="font-semibold text-ink">
+                    {formatPrice(revenueData.total, revenueData.currency)}
+                  </span>
+                  {revenueData.months.every((m) => m.revenue === 0)
+                    ? " · No revenue recorded for this year."
+                    : ""}
+                </p>
+              ) : null}
+              <div className="mt-4 flex h-52 items-end justify-between gap-2 border-b border-border pb-3 sm:gap-3">
+                {(revenueData?.months ?? []).map((item) => {
+                  const maxRevenue = Math.max(
+                    1,
+                    ...(revenueData?.months ?? []).map((m) => Number(m.revenue) || 0),
+                  );
+                  const heightPct = Math.max(
+                    0,
+                    Math.min(100, (Number(item.revenue || 0) / maxRevenue) * 100),
+                  );
+                  return (
+                    <div
+                      key={item.month}
+                      className="group flex h-full flex-1 flex-col items-center justify-end gap-2"
+                    >
+                      <div className="relative flex w-full flex-1 items-end justify-center">
+                        <div
+                          title={`${item.label} ${revenueData?.year ?? ""}: ${formatPrice(Number(item.revenue || 0), revenueData?.currency ?? "BDT")}`}
+                          style={{ height: `${heightPct}%` }}
+                          className="w-full max-w-[30px] rounded-t-md bg-ink/15 transition-colors duration-200 group-hover:bg-ink"
+                        />
+                      </div>
+                      <span className="text-[11px] font-medium text-muted">{item.label}</span>
+                    </div>
+                  );
+                })}
               </div>
-            ))}
-          </div>
+            </>
+          )}
         </div>
 
         {/* Status Distribution Card */}
@@ -307,11 +370,7 @@ export default function AdminDashboardPage() {
                       </span>
                     </td>
                     <td className="px-4 py-3 text-xs text-muted tabular-nums">
-                      {new Date(u.created_at).toLocaleDateString("en-US", {
-                        month: "short",
-                        day: "numeric",
-                        year: "numeric",
-                      })}
+                      {formatDate(u.created_at)}
                     </td>
                   </tr>
                 ))

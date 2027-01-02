@@ -14,6 +14,7 @@ import {
   useUpdateComment,
 } from "@/hooks/api/use-catalog";
 import { getApiErrorMessage } from "@/lib/api/client";
+import { formatDate } from "@/lib/hrm-format";
 
 interface ProductLikesAndCommentsProps {
   productIdOrSlug: number | string;
@@ -237,11 +238,7 @@ export default function ProductLikesAndComments({
                         )}
                       </div>
                       <p className="text-[11px] text-muted">
-                        {new Date(comment.created_at).toLocaleDateString(undefined, {
-                          year: "numeric",
-                          month: "short",
-                          day: "numeric",
-                        })}
+                        {formatDate(comment.created_at)}
                       </p>
                     </div>
                   </div>
